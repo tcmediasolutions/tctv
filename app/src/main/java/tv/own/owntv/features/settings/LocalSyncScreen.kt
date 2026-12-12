@@ -443,7 +443,7 @@ private fun BusyRow() {
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(tv.own.owntv.ui.theme.stageRounded(16.dp))
             .background(tv.own.owntv.ui.theme.StageColors.Ink.copy(alpha = 0.08f))
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -536,7 +536,7 @@ private fun HostingCard(state: CompanionServerState.Listening, deviceName: Strin
     Column(
         modifier = Modifier
             .width(HOSTING_CARD_WIDTH)
-            .clip(RoundedCornerShape(26.mpx))
+            .clip(tv.own.owntv.ui.theme.stageRounded(26.mpx))
             .background(StageColors.Ink.copy(alpha = 0.05f))
             .padding(horizontal = 18.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -562,7 +562,7 @@ private fun HostingCard(state: CompanionServerState.Listening, deviceName: Strin
             Image(
                 bitmap = qr.asImageBitmap(),
                 contentDescription = stringResource(R.string.local_sync_qr_description),
-                modifier = Modifier.size(QR_SIZE).clip(RoundedCornerShape(14.dp)).background(Color.White).padding(9.dp),
+                modifier = Modifier.size(QR_SIZE).clip(tv.own.owntv.ui.theme.stageRounded(14.dp)).background(Color.White).padding(9.dp),
                 contentScale = ContentScale.Fit,
             )
             Spacer(Modifier.height(10.dp))
@@ -839,7 +839,7 @@ internal fun BackupManager.Section.labelRes(): Int = when (this) {
     BackupManager.Section.SETTINGS -> R.string.settings_backup_section_settings
 }
 
-/** `192.168.1.5:8089` or a whole URL both carry a port; a bare address means the usual one. */
+/** `192.168.0.10:8089` or a whole URL both carry a port; a bare address means the usual one. */
 private fun portOf(address: String): Int =
     address.removePrefix("http://").substringAfter(':', "").substringBefore('/')
         .toIntOrNull() ?: tv.own.owntv.core.companion.CompanionLink.DEFAULT_PORT

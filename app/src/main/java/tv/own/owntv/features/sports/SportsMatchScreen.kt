@@ -122,7 +122,19 @@ fun SportsMatchScreen(
     var tab by remember { mutableStateOf(MatchTab.TIMELINE) }
     var revealed by remember(m.key) { mutableStateOf(false) }
     var focused by remember { mutableStateOf<WatchOption?>(null) }
-    val firstRow = remember { FocusRequester() }
+    // One focus requester per channel row: the first takes focus when the list arrives, and a stream that will not
+    // play hands focus to the next row.
+    val rowFocus = remember(m.key) { HashMap<Long, FocusRequester>() }
+    val tapCtx = androidx.compose.ui.platform.LocalContext.current
+    val tapMode = remember { TapMode.get(tapCtx) }
+    // Armed by a tap on a live score: the page then finds the channels, previews the best, and moves on from dead ones
+    // until the stream plays (or the viewer moves the focus themselves).
+    var armed by remember(m.key) { mutableStateOf(vm.autoPlayKey == m.key && tapMode != TapMode.OFF) }
+    var previewedId by remember(m.key) { mutableStateOf<Long?>(null) }
+    var expectedFocus by remember(m.key) { mutableStateOf<Long?>(null) }
+    var skipped by remember(m.key) { mutableStateOf(0) }
+    var failureAtStart by remember(m.key) { mutableStateOf<Any?>(null) }
+    val failure by liveVm.player.error.collectAsStateWithLifecycle()
     val tabFocus = remember { FocusRequester() }
     // A side of the score box under focus: the key hints say OK opens its team page.
     var sideFocused by remember { mutableStateOf(false) }
@@ -135,21 +147,60 @@ fun SportsMatchScreen(
         val ch = focused?.channel ?: return@LaunchedEffect
         if (!previewOn) return@LaunchedEffect
         kotlinx.coroutines.delay(700)
+        failureAtStart = liveVm.player.error.value
+        previewedId = ch.id
         liveVm.playPreview(ch)
     }
     // Focus follows the search: the tabs while there is no list (Find channels' button goes away while it
     // runs, and must not take focus with it), the first channel once there is one.
     LaunchedEffect(state.search::class, state.list.shown.isNotEmpty()) {
         kotlinx.coroutines.delay(60)
-        runCatching { if (state.list.shown.isNotEmpty()) firstRow.requestFocus() else tabFocus.requestFocus() }
+        val tgt = state.list.shown.firstOrNull { it.channel.id == vm.lastPlayedChannelId } ?: state.list.shown.firstOrNull()
+        expectedFocus = tgt?.channel?.id
+        runCatching { if (tgt != null) rowFocus.getOrPut(tgt.channel.id) { FocusRequester() }.requestFocus() else tabFocus.requestFocus() }
     }
 
     val sep = stringResource(R.string.content_epg_bits_separator)
     val shown = state.list.shown
     val zap = shown.map { it.channel }
     val play: (WatchOption) -> Unit = { o -> vm.playedFrom(m, shown, o.channel); onPlayChannel(o.channel, zap) }
+    // Opened from a tap on a live score: search this match's channels by itself. The best one takes focus and plays in
+    // the preview box above (as in Live TV), so the stream can be checked before OK goes full screen.
+    LaunchedEffect(m.key) { if (vm.autoPlayKey == m.key) vm.findChannels() }
+    LaunchedEffect(m.key, state.search::class, shown.size) {
+        if (vm.autoPlayKey != m.key) return@LaunchedEffect
+        if (shown.isNotEmpty() || state.search is ChannelSearch.Found || state.search is ChannelSearch.Closed) vm.clearAutoPlay()
+    }
+    // A stream that will not play in the preview: on to the next channel (at most six), unless the viewer has moved.
+    LaunchedEffect(failure, previewedId) {
+        val f = failure ?: return@LaunchedEffect
+        if (!armed || f === failureAtStart) return@LaunchedEffect
+        val cur = focused ?: return@LaunchedEffect
+        if (previewedId != cur.channel.id) return@LaunchedEffect
+        val next = shown.getOrNull(shown.indexOfFirst { it.channel.id == cur.channel.id } + 1)
+        if (next == null || skipped >= 6) { armed = false; return@LaunchedEffect }
+        kotlinx.coroutines.delay(400)
+        skipped += 1
+        expectedFocus = next.channel.id
+        runCatching { rowFocus.getOrPut(next.channel.id) { FocusRequester() }.requestFocus() }
+    }
+    // Once the preview has played a few seconds without an error: Full screen mode goes there; Preview mode stops watching.
+    LaunchedEffect(previewedId, armed, shown.size) {
+        if (!armed) return@LaunchedEffect
+        if (tapMode == TapMode.FULL && !previewOn) {
+            if (shown.isNotEmpty()) { armed = false; play(shown.first()) }
+            return@LaunchedEffect
+        }
+        val id = previewedId ?: return@LaunchedEffect
+        val cur = focused ?: return@LaunchedEffect
+        if (cur.channel.id != id) return@LaunchedEffect
+        kotlinx.coroutines.delay(if (tapMode == TapMode.FULL) 3500L else 8000L)
+        if (armed && liveVm.player.error.value == null && focused?.channel?.id == id) {
+            armed = false
+            if (tapMode == TapMode.FULL) play(cur)
+        }
+    }
     // Back from the player: focus the channel that was playing, not the first.
-    val focusTarget = shown.firstOrNull { it.channel.id == vm.lastPlayedChannelId } ?: shown.firstOrNull()
 
     Box(modifier.fillMaxSize()) {
         // Up and Down stay on this page: a held ▲ must never run out of the page.
@@ -259,6 +310,13 @@ fun SportsMatchScreen(
                     }
                 }
                 FilterChips(state.filter, onOpenFilters)
+                if (skipped > 0) {
+                    Text(
+                        pluralStringResource(R.plurals.tctv_sports_skipped, skipped, skipped),
+                        style = stageText(17, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.mpx),
+                    )
+                }
                 // Ends above the key hints at the bottom of the screen, which would otherwise cover the last rows.
                 LazyColumn(Modifier.weight(1f).padding(top = 6.mpx, bottom = 84.mpx).focusRestorer().focusGroup()) {
                     items(shown, key = { it.channel.id }) { o ->
@@ -267,8 +325,13 @@ fun SportsMatchScreen(
                             onClick = { play(o) },
                             onHold = { vm.rememberChannel(m, o.channel) },
                             modifier = Modifier
-                                .then(if (o === focusTarget) Modifier.focusRequester(firstRow) else Modifier)
-                                .onFocusChanged { if (it.isFocused) focused = o },
+                                .focusRequester(rowFocus.getOrPut(o.channel.id) { FocusRequester() })
+                                .onFocusChanged {
+                                    if (it.isFocused) {
+                                        if (armed && expectedFocus != null && o.channel.id != expectedFocus) armed = false
+                                        focused = o
+                                    }
+                                },
                         )
                     }
                     if (state.list.hidden > 0) {
@@ -373,7 +436,7 @@ private fun Form(m: Match, summary: MatchSummary?) {
                             "L" -> stringResource(R.string.sports_table_lost) to SportsLive
                             else -> stringResource(R.string.sports_table_drawn) to StageColors.Muted
                         }
-                        Box(Modifier.size(30.mpx).background(color.copy(alpha = 0.22f), RoundedCornerShape(8.mpx)), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(30.mpx).background(color.copy(alpha = 0.22f), tv.own.owntv.ui.theme.stageRounded(8.mpx)), contentAlignment = Alignment.Center) {
                             Text(letter, style = stageText(16, 800), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (g.home) OwnTVIcon(OwnTVIcon.HOME, StageColors.Muted, Modifier.size(18.mpx)) else Spacer(Modifier.size(18.mpx))
@@ -417,7 +480,7 @@ private fun ScoreHeader(
         contentAlignment = Alignment.TopStart,
         modifier = Modifier.fillMaxWidth().padding(top = 21.mpx),
         idle = Modifier
-            .background(StageColors.Ink.copy(alpha = 0.04f), RoundedCornerShape(r))
+            .background(StageColors.Ink.copy(alpha = 0.04f), tv.own.owntv.ui.theme.stageRounded(r))
             .drawBehind { drawInnerRing(Color.White.copy(alpha = 0.06f), 1.mpx.toPx(), r.toPx()) },
     ) { _ ->
         Column(Modifier.fillMaxWidth().padding(horizontal = 33.mpx, vertical = 27.mpx)) {
@@ -520,8 +583,8 @@ private fun TimelineRow(e: MatchEvent, m: Match) {
         Text(e.minute, style = stageText(20, 700), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(78.mpx))
         Box(Modifier.size(24.mpx), contentAlignment = Alignment.Center) {
             when (e.kind) {
-                MatchEvent.Kind.YELLOW_CARD -> Box(Modifier.size(14.mpx, 21.mpx).background(Color(0xFFFFD23F), RoundedCornerShape(3.mpx)))
-                MatchEvent.Kind.RED_CARD -> Box(Modifier.size(14.mpx, 21.mpx).background(SportsLive, RoundedCornerShape(3.mpx)))
+                MatchEvent.Kind.YELLOW_CARD -> Box(Modifier.size(14.mpx, 21.mpx).background(Color(0xFFFFD23F), tv.own.owntv.ui.theme.stageRounded(3.mpx)))
+                MatchEvent.Kind.RED_CARD -> Box(Modifier.size(14.mpx, 21.mpx).background(SportsLive, tv.own.owntv.ui.theme.stageRounded(3.mpx)))
                 MatchEvent.Kind.SUBSTITUTION -> OwnTVIcon(OwnTVIcon.SWAP, StageColors.Muted, Modifier.size(22.mpx))
                 MatchEvent.Kind.GOAL, MatchEvent.Kind.OWN_GOAL, MatchEvent.Kind.PENALTY_GOAL -> Text("⚽", style = stageText(20, 400), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 else -> OwnTVIcon(OwnTVIcon.CLOCK, StageColors.Muted, Modifier.size(20.mpx))
@@ -549,8 +612,8 @@ private fun StatRow(label: String, home: String, away: String) {
             Text(away, style = stageText(20, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.width(90.mpx))
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.mpx).height(6.mpx), horizontalArrangement = Arrangement.spacedBy(6.mpx)) {
-            Box(Modifier.weight(share.coerceIn(0.01f, 0.99f)).fillMaxSize().background(accent, RoundedCornerShape(3.mpx)))
-            Box(Modifier.weight((1f - share).coerceIn(0.01f, 0.99f)).fillMaxSize().background(StageColors.Ink.copy(alpha = 0.18f), RoundedCornerShape(3.mpx)))
+            Box(Modifier.weight(share.coerceIn(0.01f, 0.99f)).fillMaxSize().background(accent, tv.own.owntv.ui.theme.stageRounded(3.mpx)))
+            Box(Modifier.weight((1f - share).coerceIn(0.01f, 0.99f)).fillMaxSize().background(StageColors.Ink.copy(alpha = 0.18f), tv.own.owntv.ui.theme.stageRounded(3.mpx)))
         }
     }
 }
@@ -625,7 +688,7 @@ internal fun ChannelRow(o: WatchOption, m: Match, onClick: () -> Unit, onHold: (
     StageRow(onClick = onClick, onLongClick = onHold, height = 90.mpx, modifier = modifier.fillMaxWidth(), horizontalPadding = 18.mpx) { _ ->
         ChannelLogoTile(
             logoUrl = o.channel.logoUrl,
-            modifier = Modifier.size(69.mpx, 42.mpx).background(stageStillBack, RoundedCornerShape(10.mpx)),
+            modifier = Modifier.size(69.mpx, 42.mpx).background(stageStillBack, tv.own.owntv.ui.theme.stageRounded(10.mpx)),
             fill = Color.Transparent,
         ) {}
         Column(Modifier.weight(1f)) {
@@ -688,7 +751,7 @@ private fun ClosedNote(window: tv.own.owntv.core.sports.WatchWindow) {
 @Composable
 private fun NoPlaylistNote(onAddPlaylist: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(StageColors.Ink.copy(alpha = 0.05f), RoundedCornerShape(24.mpx)).padding(30.mpx),
+        Modifier.fillMaxWidth().background(StageColors.Ink.copy(alpha = 0.05f), tv.own.owntv.ui.theme.stageRounded(24.mpx)).padding(30.mpx),
         verticalArrangement = Arrangement.spacedBy(12.mpx),
     ) {
         Text(stringResource(R.string.sports_no_playlist_title), style = stageText(24, 800), color = StageColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)

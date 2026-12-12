@@ -60,7 +60,7 @@ fun AppIconPicker(
                             .then(if (icon == selected && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier),
                         focusStyle = tv.own.owntv.ui.stage.StageFocus.FX,
                         // The chosen icon keeps an accent ring while focus is elsewhere.
-                        idle = if (icon == selected) Modifier.border(3.mpx, tv.own.owntv.ui.theme.stageAccent.accent, RoundedCornerShape(20.dp)) else Modifier,
+                        idle = if (icon == selected) Modifier.border(3.mpx, tv.own.owntv.ui.theme.stageAccent.accent, tv.own.owntv.ui.theme.stageRounded(20.dp)) else Modifier,
                         contentAlignment = Alignment.Center,
                     ) { focused ->
                         LaunchedEffect(focused) { if (focused) focusedIcon = icon }

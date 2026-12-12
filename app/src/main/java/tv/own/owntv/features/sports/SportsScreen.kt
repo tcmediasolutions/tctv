@@ -74,6 +74,13 @@ fun SportsScreen(
     // The row or card a match was opened from, so Back lands on it.
     var lastKey by remember { mutableStateOf<String?>(null) }
     val open: (Match) -> Unit = { m -> lastKey = m.key; stack.add(SportsPage.MatchPage(m)); vm.open(m) }
+    // A tap on a score (Home, the hub, a team page, the Calendar): a live match, with Settings → Sports → Tapping a live game on,
+    // finds its channels as the page opens. Back from the player reopens the page through plain open, so it never re-runs.
+    val tapCtx = androidx.compose.ui.platform.LocalContext.current
+    val tapOpen: (Match) -> Unit = { m ->
+        playback.autoPlayKey = if (m.isLive && TapMode.get(tapCtx) != TapMode.OFF) m.key else null
+        open(m)
+    }
     val openTeam: (TeamRef) -> Unit = { ref -> ref.from?.let { lastKey = it }; stack.add(SportsPage.TeamPage(ref)) }
     val back: () -> Unit = {
         stack.removeLastOrNull()
@@ -108,7 +115,7 @@ fun SportsScreen(
         playback.pendingMatch.value?.let { (m, ch) ->
             playback.pendingMatch.value = null
             returnTo = ch
-            open(m)
+            if (ch == null) tapOpen(m) else open(m)
         } ?: playback.returnToMatch?.let { m ->
             playback.returnToMatch = null
             open(m)
@@ -147,7 +154,7 @@ fun SportsScreen(
         is SportsPage.TeamPage -> SportsTeamScreen(
             vm = vm,
             ref = page.ref,
-            onOpenMatch = open,
+            onOpenMatch = tapOpen,
             onOpenTeam = openTeam,
             onBack = back,
             active = active,
@@ -159,7 +166,7 @@ fun SportsScreen(
                 vm = vm,
                 onTab = onTab,
                 tabFocus = tabFocus,
-                onOpenMatch = open,
+                onOpenMatch = tapOpen,
                 onOpenTeam = openTeam,
                 onPlayChannel = onPlayChannel,
                 onChildFocused = onChildFocused,
@@ -171,7 +178,7 @@ fun SportsScreen(
             SportsTab.CALENDAR -> SportsCalendarScreen(
                 vm = vm,
                 frame = TabFrame(tab, onTab, tabFocus, onChildFocused, onEntryHook, contentStart, active),
-                onOpenMatch = open,
+                onOpenMatch = tapOpen,
                 onOpenTeam = openTeam,
                 onOpenLeague = openLeague,
                 restoreKey = lastKey,
@@ -180,7 +187,7 @@ fun SportsScreen(
             SportsTab.LEAGUES -> SportsLeaguesScreen(
                 vm = vm,
                 frame = TabFrame(tab, onTab, tabFocus, onChildFocused, onEntryHook, contentStart, active),
-                onOpenMatch = open,
+                onOpenMatch = tapOpen,
                 onOpenTeam = openTeam,
                 restoreKey = lastKey,
                 modifier = modifier,
@@ -195,7 +202,8 @@ internal fun rememberChipFilter(vm: SportsViewModel): ChipFilter {
     val config by vm.sportsConfig.collectAsStateWithLifecycle()
     val chips by vm.chips.collectAsStateWithLifecycle()
     val leagues by vm.leagues.collectAsStateWithLifecycle()
-    return remember(config, chips, leagues) { ChipFilter(config, chips, leagues) }
+    val top by TopTeams.ids.collectAsStateWithLifecycle()
+    return remember(config, chips, leagues, top) { ChipFilter(config, chips, leagues, top) }
 }
 
 /** What the Calendar and Leagues tabs need from the section to draw [SportsTabFrame]. */

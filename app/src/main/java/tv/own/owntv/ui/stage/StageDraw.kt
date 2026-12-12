@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -31,6 +32,7 @@ import tv.own.owntv.ui.theme.drawBackdropSlice
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.drawEllipticalGlow
 import tv.own.owntv.ui.theme.gradientWash
+import tv.own.owntv.ui.theme.drawGradientWash
 import tv.own.owntv.ui.theme.mpx
 
 /*
@@ -63,21 +65,64 @@ fun DrawScope.drawBoxShadow(
     bounds: Rect = size.toRect(),
 ) {
     if (color.alpha <= 0f) return
-    val shadowRadius = ((blur / 2f - 0.5f) / 0.57735f).coerceAtLeast(0.1f)
-    val box = roundRect(bounds, spread, radius, dy)
-    clipPath(roundRectPath(roundRect(bounds, 0f, radius)), ClipOp.Difference) {
-        drawIntoCanvas { canvas ->
-            // The box itself must not show where spread or dy moves it past the element, so it is
-            // painted at alpha 1/255. A non-opaque shadow colour keeps its own alpha (Paint docs),
-            // and every Stage glow is non-opaque; a fully transparent paint could be skipped outright.
-            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                this.color = color.copy(alpha = 1f / 255f).toArgb()
-                setShadowLayer(shadowRadius, 0f, 0f, color.toArgb())
-            }
-            canvas.nativeCanvas.drawRoundRect(
-                box.left, box.top, box.right, box.bottom, box.topLeftCornerRadius.x, box.topLeftCornerRadius.y, paint,
+    // A blurred shadow (setShadowLayer) recomputed for every card on every frame was the biggest
+    // draw cost on TV boxes. The shadow only depends on its size and style, so it is rendered once
+    // into a bitmap (with the element's own area already cut out) and then simply blitted.
+    val bmp = ShadowCache.get(bounds.width, bounds.height, color.toArgb(), blur, radius, dy, spread) ?: return
+    drawIntoCanvas { canvas ->
+        if (bmp.scale == 1f) {
+            canvas.nativeCanvas.drawBitmap(bmp.bitmap, bounds.left - bmp.pad, bounds.top - bmp.pad, null)
+        } else {
+            val l = bounds.left - bmp.pad; val t = bounds.top - bmp.pad
+            canvas.nativeCanvas.drawBitmap(
+                bmp.bitmap, null,
+                android.graphics.RectF(l, t, l + bmp.bitmap.width * bmp.scale, t + bmp.bitmap.height * bmp.scale),
+                ShadowPaint,
             )
         }
+    }
+}
+
+private val ShadowPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+
+private object ShadowCache {
+    /** [scale]: the bitmap is drawn [scale] times its own size (a wide blur is rendered at half size). */
+    class Entry(val bitmap: android.graphics.Bitmap, val pad: Float, val scale: Float)
+    private data class Key(val w: Int, val h: Int, val argb: Int, val blur: Float, val radius: Float, val dy: Float, val spread: Float)
+    // tcTV: 16 MB, and wide blurs at half size. At 6 MB the Live list's preview-pane shadow (~5.4 MB at
+    // full size) and the focused row's glow pushed each other out on every frame, so both were blurred
+    // again in software on every ▼ — about a tenth of the main thread while scrolling.
+    private const val MAX_BYTES = 16 * 1024 * 1024
+    private val cache = object : android.util.LruCache<Key, Entry>(MAX_BYTES) {
+        override fun sizeOf(key: Key, value: Entry) = value.bitmap.allocationByteCount
+    }
+    fun get(w: Float, h: Float, argb: Int, blur: Float, radius: Float, dy: Float, spread: Float): Entry? {
+        if (w < 1f || h < 1f) return null
+        val key = Key(w.toInt(), h.toInt(), argb, blur, radius, dy, spread)
+        cache.get(key)?.let { return it }
+        val shadowRadius = ((blur / 2f - 0.5f) / 0.57735f).coerceAtLeast(0.1f)
+        val pad = (shadowRadius * 3f + kotlin.math.abs(dy) + kotlin.math.abs(spread) + 2f)
+        // A wide blur has no detail to lose at half size; its bitmap is a quarter of the memory and blur.
+        val sc = if (blur >= 40f) 2f else 1f
+        val bw = kotlin.math.ceil((w + pad * 2) / sc).toInt().coerceIn(1, 4096)
+        val bh = kotlin.math.ceil((h + pad * 2) / sc).toInt().coerceIn(1, 4096)
+        val bitmap = runCatching { android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888) }.getOrNull() ?: return null
+        val c = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = android.graphics.Color.argb(1, android.graphics.Color.red(argb), android.graphics.Color.green(argb), android.graphics.Color.blue(argb))
+            setShadowLayer((shadowRadius / sc).coerceAtLeast(0.1f), 0f, 0f, argb)
+        }
+        c.drawRoundRect(
+            (pad - spread) / sc, (pad - spread + dy) / sc, (pad + w + spread) / sc, (pad + h + spread + dy) / sc,
+            (radius + spread) / sc, (radius + spread) / sc, paint,
+        )
+        // The element covers its own area: cut it out, as the old clipPath(Difference) did.
+        val clear = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) }
+        c.drawRoundRect(pad / sc, pad / sc, (pad + w) / sc, (pad + h) / sc, radius / sc, radius / sc, clear)
+        val entry = Entry(bitmap, pad, sc)
+        // One shadow bigger than half the cache would only push everything else out: draw it uncached.
+        if (bitmap.allocationByteCount <= MAX_BYTES / 2) cache.put(key, entry)
+        return entry
     }
 }
 
@@ -130,21 +175,82 @@ fun Modifier.stageBackground(accent: Color): Modifier {
             .then(if (bg.accentLight) Modifier.drawBehindLights { _, _ ->
                 light(accent, if (isLight) 0.06f else 0.07f, Offset.Zero, 1200.mpx.toPx(), 700.mpx.toPx(), 0.60f)
             } else Modifier)
-        isLight -> this
+        isLight && !tv.own.owntv.ui.perf.TcPerf.on(tv.own.owntv.ui.perf.TcPerf.BAKED_STAGE) -> this
             .gradientWash(true, 0f to Color(0xFFF8FAF9), 0.55f to Color(0xFFF1F5F3), 1f to Color(0xFFEEF1F6))
             .drawBehindLights { w, h ->
                 light(Color(255, 160, 120), 0.10f, Offset(w * 0.70f, h * 0.18f), 700.mpx.toPx(), 500.mpx.toPx(), 0.60f)
                 light(Color(96, 120, 255), 0.10f, Offset(w, h), 1100.mpx.toPx(), 760.mpx.toPx(), 0.60f)
                 if (bg.accentLight) light(accent, 0.15f, Offset(w * 0.08f, h * 0.04f), 900.mpx.toPx(), 620.mpx.toPx(), 0.62f)
             }
-        else -> this
+        !isLight && !tv.own.owntv.ui.perf.TcPerf.on(tv.own.owntv.ui.perf.TcPerf.BAKED_STAGE) -> this
             .gradientWash(true, 0f to Color(0xFF0B1216), 0.55f to Color(0xFF06090B), 1f to Color(0xFF070A10))
             .drawBehindLights { w, h ->
                 light(Color(255, 160, 120), 0.07f, Offset(w * 0.70f, h * 0.18f), 700.mpx.toPx(), 500.mpx.toPx(), 0.60f)
                 light(Color(96, 120, 255), 0.16f, Offset(w, h), 1100.mpx.toPx(), 760.mpx.toPx(), 0.60f)
                 if (bg.accentLight) light(accent, 0.20f, Offset(w * 0.08f, h * 0.04f), 900.mpx.toPx(), 620.mpx.toPx(), 0.62f)
             }
+        isLight -> this
+            .bakedStage(accent, true, bg.accentLight, 1.mpx) { w, h ->
+                drawGradientWash(true, 0f to Color(0xFFF8FAF9), 0.55f to Color(0xFFF1F5F3), 1f to Color(0xFFEEF1F6))
+                light(Color(255, 160, 120), 0.10f, Offset(w * 0.70f, h * 0.18f), 700.mpx.toPx(), 500.mpx.toPx(), 0.60f)
+                light(Color(96, 120, 255), 0.10f, Offset(w, h), 1100.mpx.toPx(), 760.mpx.toPx(), 0.60f)
+                if (bg.accentLight) light(accent, 0.15f, Offset(w * 0.08f, h * 0.04f), 900.mpx.toPx(), 620.mpx.toPx(), 0.62f)
+            }
+        else -> this
+            .bakedStage(accent, false, bg.accentLight, 1.mpx) { w, h ->
+                drawGradientWash(true, 0f to Color(0xFF0B1216), 0.55f to Color(0xFF06090B), 1f to Color(0xFF070A10))
+                light(Color(255, 160, 120), 0.07f, Offset(w * 0.70f, h * 0.18f), 700.mpx.toPx(), 500.mpx.toPx(), 0.60f)
+                light(Color(96, 120, 255), 0.16f, Offset(w, h), 1100.mpx.toPx(), 760.mpx.toPx(), 0.60f)
+                if (bg.accentLight) light(accent, 0.20f, Offset(w * 0.08f, h * 0.04f), 900.mpx.toPx(), 620.mpx.toPx(), 0.62f)
+            }
     }
+}
+
+/** True when [stageBackground] paints every pixel itself (no picture shows through): whatever is drawn
+ *  under it is never seen, so callers can skip their own page fill. */
+@Composable
+fun stageBackgroundOpaque(): Boolean = tv.own.owntv.ui.perf.TcPerf.on(tv.own.owntv.ui.perf.TcPerf.NO_HIDDEN_FILLS) && !LocalBackground.current.showsPicture
+
+/**
+ * tcTV: the Stage page — its wash and its lights — rendered once into a GPU layer and then drawn as one
+ * opaque texture. Drawn live it was four full-screen passes (wash + three glows) on top of the page fill,
+ * every frame, and the onn boxes' Mali GPU is fill-rate bound: with those under the guide, a scroll frame
+ * spent ~25 ms on the GPU. (A software bitmap was tried first: it cost ~250 ms of cold start.)
+ * Repainted only when the size, the accent, the palette or the light setting changes.
+ */
+@Composable
+private fun Modifier.bakedStage(vararg keys: Any?, paint: DrawScope.(Float, Float) -> Unit): Modifier {
+    // A GPU layer, recorded once and composited as one texture: HWUI keeps an offscreen layer's pixels
+    // until its display list changes, so every other frame draws the page as a single quad. Kept across
+    // recompositions (the shell recomposes on every focus move); re-recorded only for a new size or key.
+    val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val state = remember(*keys) { BakedStage() }
+    state.paint = paint
+    return drawBehind {
+        if (state.recordedFor != size || state.recordedInto !== layer) {
+            layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+            val p = state.paint
+            // The standalone overload, with a plain copy of the density: recording through this DrawScope
+            // makes the layer's scope ask this one for its density, which asks the layer's, and so on.
+            layer.record(
+                androidx.compose.ui.unit.Density(density, fontScale),
+                layoutDirection,
+                androidx.compose.ui.unit.IntSize(kotlin.math.ceil(size.width).toInt(), kotlin.math.ceil(size.height).toInt()),
+            ) {
+                drawRect(Color.Black)
+                p(size.width, size.height)
+            }
+            state.recordedFor = size
+            state.recordedInto = layer
+        }
+        drawLayer(layer)
+    }
+}
+
+private class BakedStage {
+    var paint: DrawScope.(Float, Float) -> Unit = { _, _ -> }
+    var recordedFor = Size.Unspecified
+    var recordedInto: androidx.compose.ui.graphics.layer.GraphicsLayer? = null
 }
 
 private fun Modifier.drawBehindLights(lights: DrawScope.(Float, Float) -> Unit) = drawWithCache {
@@ -173,7 +279,8 @@ private fun DrawScope.light(color: Color, alpha: Float, center: Offset, rx: Floa
  * words behind it are never readable through it; above that the user's opacity applies.
  */
 @Composable
-fun Modifier.stageGlass(radius: Dp, overContent: Boolean = false): Modifier {
+fun Modifier.stageGlass(designRadius: Dp, overContent: Boolean = false): Modifier {
+    val radius = tv.own.owntv.ui.theme.corner(designRadius)
     val config = LocalGlass.current
     val on = config.enabled
     // Over content (sheets, the rail, menus) the opacity is scaled into 55-100% rather than floored at 80%:

@@ -283,7 +283,7 @@ private fun GlassBackgroundPreview() {
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(18.mpx))
+                .clip(tv.own.owntv.ui.theme.stageRounded(18.mpx))
                 .background(stageTone(Color(0xFF05080A), LocalStagePalette.current.page))
                 .drawBehind { drawInnerRing(previewRim, 1.mpx.toPx(), 18.mpx.toPx()) },
         ) {
@@ -317,7 +317,7 @@ private fun GlassBackgroundPreview() {
                                 .then(
                                     if (focused) Modifier
                                         .drawBehind { drawOuterRing(a.focus, 2.mpx.toPx(), 20.mpx.toPx(), inset = -2.mpx.toPx()) }
-                                        .background(Brush.horizontalGradient(listOf(a.accent.copy(alpha = 0.34f), a.accent.copy(alpha = 0.14f))), RoundedCornerShape(20.mpx))
+                                        .background(Brush.horizontalGradient(listOf(a.accent.copy(alpha = 0.34f), a.accent.copy(alpha = 0.14f))), tv.own.owntv.ui.theme.stageRounded(20.mpx))
                                     else Modifier,
                                 )
                                 .padding(horizontal = 22.mpx),
@@ -335,7 +335,7 @@ private fun GlassBackgroundPreview() {
                     Modifier
                         .padding(start = 940.mpx, top = 120.mpx)
                         .size(916.mpx, 516.mpx)
-                        .clip(RoundedCornerShape(28.mpx))
+                        .clip(tv.own.owntv.ui.theme.stageRounded(28.mpx))
                         .background(Color.Black),
                 ) {
                     if (still != null) AsyncImage(model = backdropOf(still), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

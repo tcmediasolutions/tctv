@@ -99,7 +99,7 @@ data class NowPlayingRail(val logoUrl: String?, val audioMode: Boolean, val play
 /** The rail order: Search first, Sports then the Guide right after Live TV, More last. */
 private val StageRailOrder = listOf(
     MainSection.SEARCH, MainSection.HOME, MainSection.LIVE_TV, MainSection.SPORTS, MainSection.EPG,
-    MainSection.MOVIES, MainSection.SERIES, MainSection.DOWNLOADS,
+    MainSection.MOVIES, MainSection.DOWNLOADS,
 )
 
 /** The rail's width with names: Normal 280 · Wide 340 · Extra wide 400; Compact is the 84 capsule. */
@@ -166,13 +166,16 @@ fun StageRail(
         selected == MainSection.SEARCH || selected in visibleSections -> selected
         else -> StageRailOrder.firstOrNull { it in visibleSections } ?: MainSection.MORE
     }
-    val items = StageRailOrder.filter { it == MainSection.SEARCH || it in visibleSections } + MainSection.MORE
+    val items = StageRailOrder.filter { it == MainSection.SEARCH || it == MainSection.MOVIES || it in visibleSections } + MainSection.MORE
 
     // Slide in from the edge (320 ms, or a snap with animations off) when the rail leaves HIDDEN. A rail
     // that opens from the capsule already on screen widens in place instead: sliding it in from off-screen
     // made the capsule vanish and come back, a visible double take.
     val slide = remember { Animatable(0f) }
-    val slideSpec: androidx.compose.animation.core.AnimationSpec<Float> = ownTvTween(320)
+    // Low-RAM boxes snap the rail open and shut: widening it re-lays out every row on every frame.
+    val lowEnd = tv.own.owntv.ui.DeviceTier.isLowEnd(androidx.compose.ui.platform.LocalContext.current)
+    val slideSpec: androidx.compose.animation.core.AnimationSpec<Float> =
+        if (lowEnd) androidx.compose.animation.core.snap() else ownTvTween(320)
     val capsuleWidth = 84.mpx
     val openWidth = size.openWidth.mpx
     // The width the names are laid out at. A compact rail that widens on focus is handed Compact again the
@@ -182,7 +185,8 @@ fun StageRail(
     if (openWidth > capsuleWidth) namesWidth = openWidth
     val hidden = state == RailState.HIDDEN
     val railWidth = remember { Animatable(if (open) openWidth else capsuleWidth, Dp.VectorConverter) }
-    val widthSpec: androidx.compose.animation.core.AnimationSpec<Dp> = ownTvTween(320)
+    val widthSpec: androidx.compose.animation.core.AnimationSpec<Dp> =
+        if (lowEnd) androidx.compose.animation.core.snap() else ownTvTween(320)
     var wasHidden by remember { mutableStateOf(hidden) }
     LaunchedEffect(open, hidden, openWidth) {
         val target = if (open) openWidth else capsuleWidth
@@ -358,14 +362,10 @@ private fun ColumnScope.RailBrand(open: Boolean, namesAlpha: () -> Float) {
         BrandMark(icon, 50.mpx, Modifier.padding(bottom = 12.mpx))
         return
     }
-    Row(
-        Modifier.padding(start = 10.mpx, end = 10.mpx, bottom = 12.mpx),
-        horizontalArrangement = Arrangement.spacedBy(14.mpx),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BrandMark(icon, 50.mpx)
-        // The wordmark, 130 wide (`.brandrow`, `wordmarkC()`).
-        Box(Modifier.graphicsLayer { alpha = namesAlpha() }) { Wordmark(130.mpx) }
+    // Open: the tcTV wordmark alone, like tcLauncher's menu shows its wordmark (30 dp high there).
+    Box(Modifier.padding(start = 14.mpx, end = 10.mpx, top = 4.mpx, bottom = 14.mpx).height(54.mpx), contentAlignment = Alignment.CenterStart) {
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.tctv_wordmark), androidx.compose.ui.res.stringResource(R.string.app_name),
+            Modifier.height(44.mpx).graphicsLayer { alpha = namesAlpha() })
     }
 }
 
@@ -405,11 +405,13 @@ private fun RailItem(
         // At least 60, not exactly: with a large font size the name and its detail line need more, and a
         // fixed height cut the detail line off (#7.2).
         modifier = modifier.then(if (open) Modifier.fillMaxWidth().heightIn(min = 58.mpx) else Modifier.size(58.mpx)),
-        idle = if (active) Modifier.background(a.accent.copy(alpha = 0.14f), RoundedCornerShape(r)) else Modifier,
+        // tcLauncher's menu look: the focused row is tinted with the accent and ringed, not filled solid.
+        focusStyle = StageFocus.FX,
+        idle = if (active) Modifier.background(a.accent.copy(alpha = 0.14f), tv.own.owntv.ui.theme.stageRounded(r)) else Modifier,
         contentAlignment = if (open) Alignment.CenterStart else Alignment.Center,
     ) { focused ->
         val iconTint = when {
-            focused -> a.onAccent
+            focused -> StageColors.Text
             active || accentIcon -> a.accent
             else -> StageColors.NavText
         }
@@ -427,8 +429,8 @@ private fun RailItem(
             Column(Modifier.weight(1f).graphicsLayer { alpha = namesAlpha() }) {
                 Text(
                     label,
-                    style = stageText(21, 600),
-                    color = if (focused) a.onAccent else if (active) a.accent else StageColors.Text,
+                    style = stageText(21, if (focused) 700 else 600),
+                    color = if (focused) StageColors.Text else if (active) a.accent else StageColors.Text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (detail != null) {
@@ -436,14 +438,14 @@ private fun RailItem(
                     Text(
                         detail,
                         style = stageText(14, 500),
-                        color = if (focused) a.onAccent.copy(alpha = 0.8f) else StageColors.Dim,
+                        color = if (focused) StageColors.Muted else StageColors.Dim,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.mpx),
                     )
                 }
             }
             if (trailing != null) {
-                Text(trailing, style = stageText(16, 600), color = if (focused) a.onAccent else StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = namesAlpha() })
+                Text(trailing, style = stageText(16, 600), color = if (focused) StageColors.Muted else StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = namesAlpha() })
             }
         }
     }

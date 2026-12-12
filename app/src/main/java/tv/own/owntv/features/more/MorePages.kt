@@ -172,7 +172,7 @@ internal fun StageActionRow(
             if (hasFocus) actions.forEach { a ->
                 StageSurface(
                     onClick = a.onClick, radius = 15.mpx, modifier = Modifier.height(44.mpx),
-                    idle = Modifier.background(StageColors.ControlFill, RoundedCornerShape(15.mpx)),
+                    idle = Modifier.background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(15.mpx)),
                 ) { focused ->
                     val c = if (focused) stageAccent.onAccent else StageColors.Text
                     Row(Modifier.padding(horizontal = 16.mpx), horizontalArrangement = Arrangement.spacedBy(9.mpx), verticalAlignment = Alignment.CenterVertically) {
@@ -238,7 +238,7 @@ internal fun SettingsPage(entry: FocusRequester, pinned: Int, onOpenGroup: (Int)
             onClick = { lastOpenedCard = null; onSearch() }, radius = 18.mpx,
             modifier = Modifier.padding(top = 26.mpx).fillMaxWidth().height(60.mpx).then(if (back == null) Modifier.focusRequester(entry) else Modifier),
             focusStyle = StageFocus.FX,
-            idle = Modifier.background(StageColors.ControlFill, RoundedCornerShape(18.mpx)),
+            idle = Modifier.background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(18.mpx)),
         ) { focused ->
             Row(Modifier.padding(horizontal = 20.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx), verticalAlignment = Alignment.CenterVertically) {
                 OwnTVIcon(OwnTVIcon.SEARCH, if (focused) StageColors.Text else StageColors.Dim, Modifier.size(19.mpx))
@@ -499,7 +499,7 @@ internal fun HistoryPage(
                     focus = focusOf(e.id),
                     onClick = { play(e) },
                     leading = {
-                        Box(Modifier.size(176.mpx, 99.mpx).clip(RoundedCornerShape(14.mpx)).background(tv.own.owntv.ui.stage.stageStillBack), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(176.mpx, 99.mpx).clip(tv.own.owntv.ui.theme.stageRounded(14.mpx)).background(tv.own.owntv.ui.stage.stageStillBack), contentAlignment = Alignment.Center) {
                             when {
                                 e.channel != null -> ChannelPlate(e.channel, Modifier.size(110.mpx, 70.mpx))
                                 !e.art.isNullOrBlank() -> AsyncImage(model = e.art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -597,7 +597,7 @@ internal fun ErrorLogPage(setEntry: (() -> Boolean) -> Unit, onCountChanged: () 
                                 kind.first.uppercase(androidx.compose.ui.platform.LocalConfiguration.current.locales[0]),
                                 style = stageText(13, 800, 0.05.em), color = kind.second, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.widthIn(min = 72.mpx)
-                                    .background(if (kind.second == StageColors.TagText) StageColors.Ink.copy(alpha = 0.08f) else kind.second.copy(alpha = 0.16f), RoundedCornerShape(6.mpx))
+                                    .background(if (kind.second == StageColors.TagText) StageColors.Ink.copy(alpha = 0.08f) else kind.second.copy(alpha = 0.16f), tv.own.owntv.ui.theme.stageRounded(6.mpx))
                                     .padding(horizontal = 7.mpx, vertical = 3.mpx),
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             )
@@ -640,7 +640,7 @@ internal fun AboutPage(vm: MoreCountsViewModel, entry: FocusRequester, onOpenLan
     val accent = stageAccent.accent
 
     Column(Modifier.fillMaxSize().focusGroup()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(40.mpx), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(20.mpx), verticalAlignment = Alignment.CenterVertically) {
             // The app's own icon (150) and the wordmark (300).
             BrandMark(rememberAppliedIcon(), 150.mpx)
             Column {
@@ -655,7 +655,7 @@ internal fun AboutPage(vm: MoreCountsViewModel, entry: FocusRequester, onOpenLan
                     }
                     tag?.let {
                         Text(it.uppercase(androidx.compose.ui.platform.LocalConfiguration.current.locales[0]), style = stageText(13, 800, 0.05.em), color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.background(accent.copy(alpha = 0.2f), RoundedCornerShape(6.mpx)).padding(horizontal = 7.mpx, vertical = 3.mpx))
+                            modifier = Modifier.background(accent.copy(alpha = 0.2f), tv.own.owntv.ui.theme.stageRounded(6.mpx)).padding(horizontal = 7.mpx, vertical = 3.mpx))
                     }
                 }
                 Text(
@@ -677,7 +677,7 @@ internal fun AboutPage(vm: MoreCountsViewModel, entry: FocusRequester, onOpenLan
                 Image(
                     painter = painterResource(R.drawable.telegram_qr),
                     contentDescription = stringResource(R.string.settings_telegram_qr),
-                    modifier = Modifier.size(150.mpx).clip(RoundedCornerShape(14.mpx)).background(Color.White),
+                    modifier = Modifier.size(150.mpx).clip(tv.own.owntv.ui.theme.stageRounded(14.mpx)).background(Color.White),
                 )
                 Column {
                     Text(stringResource(R.string.settings_join_telegram), style = stageText(22, 800), color = StageColors.Text)
@@ -689,7 +689,7 @@ internal fun AboutPage(vm: MoreCountsViewModel, entry: FocusRequester, onOpenLan
         Row(Modifier.padding(top = 22.mpx), horizontalArrangement = Arrangement.spacedBy(10.mpx)) {
             // The link is for reading: a TV has no browser to open it in.
             Row(
-                Modifier.height(44.mpx).background(StageColors.ControlFill, RoundedCornerShape(15.mpx)).padding(horizontal = 16.mpx),
+                Modifier.height(44.mpx).background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(15.mpx)).padding(horizontal = 16.mpx),
                 horizontalArrangement = Arrangement.spacedBy(9.mpx), verticalAlignment = Alignment.CenterVertically,
             ) {
                 OwnTVIcon(OwnTVIcon.NETWORK, StageColors.Text, Modifier.size(18.mpx))

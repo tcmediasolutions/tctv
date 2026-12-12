@@ -209,6 +209,7 @@ fun Onboarding(firstRun: Boolean, onDone: (Long?) -> Unit, onCancel: () -> Unit,
                 onRetry = { vm.reset(); step = importOrigin },
                 onCancel = { vm.cancelImport(); step = importOrigin },
                 onBackground = { vm.continueInBackground(onDone) }, // enter the app; sync keeps running
+                guideSynced = vm.guideSynced.collectAsStateWithLifecycle().value,
             )
             Step.EXISTING -> ExistingSourcesStep(
                 sources = existing,
@@ -363,23 +364,14 @@ private fun DisplaySizeStep(onNext: () -> Unit, onBack: () -> Unit) {
         )
         // No restart prompt here: nothing is on the home screen yet, and the pick applies as soon as
         // the app is next in the background.
-        val icons = AppIcon.entries
-        val at = icons.indexOf(appIcon).coerceAtLeast(0)
-        StageSettingRow(
-            icon = OwnTVIcon.SPARKLE,
-            title = stringResource(R.string.settings_app_icon),
-            desc = stringResource(R.string.setup_line_app_icon),
-            value = SettingValue.Custom { AppIconSwatches(icons, appIcon) },
-            onClick = { pickIcon = true },
-            onStep = { dir -> vm.setAppIcon(icons[(at + dir + icons.size) % icons.size]) },
-        )
+        // tcTV: no app-icon choice. Every colour of OwnTV's flip card maps to the one tcTV logo.
         // The sample: a row's own type at the size it will really be.
         Row(
             Modifier
                 .padding(top = 14.mpx)
                 .fillMaxWidth()
                 .height(84.mpx)
-                .background(StageColors.Ink.copy(alpha = 0.05f), RoundedCornerShape(20.mpx))
+                .background(StageColors.Ink.copy(alpha = 0.05f), tv.own.owntv.ui.theme.stageRounded(20.mpx))
                 .padding(horizontal = 22.mpx),
             horizontalArrangement = Arrangement.spacedBy(18.mpx),
             verticalAlignment = Alignment.CenterVertically,
@@ -438,7 +430,7 @@ private fun AppIconSwatches(icons: List<AppIcon>, chosen: AppIcon) {
             Box(
                 Modifier
                     .size(34.mpx)
-                    .then(if (icon == chosen) Modifier.border(2.mpx, a.accent, RoundedCornerShape(9.mpx)) else Modifier),
+                    .then(if (icon == chosen) Modifier.border(2.mpx, a.accent, tv.own.owntv.ui.theme.stageRounded(9.mpx)) else Modifier),
                 contentAlignment = Alignment.Center,
             ) { BrandMark(icon, 30.mpx, followAccent = false) }
         }
@@ -668,6 +660,7 @@ private fun ImportProgressStep(
     onRetry: () -> Unit,
     onCancel: () -> Unit,
     onBackground: () -> Unit,
+    guideSynced: Boolean = false,
 ) {
     when (state) {
         SourceImporter.ImportState.Running, SourceImporter.ImportState.Idle,
@@ -712,7 +705,8 @@ private fun ImportProgressStep(
                 next = WizardAction(stringResource(R.string.setup_continue), onContinue, rememberFirstFocus()),
                 onBack = onContinue,
             ) {
-                StageSettingRow(
+                // tcTV: once the guide synced here, "A fresh install has no guide yet" is no longer true.
+                if (!guideSynced) StageSettingRow(
                     icon = OwnTVIcon.EPG,
                     title = stringResource(R.string.setup_add_guide),
                     desc = stringResource(R.string.setup_add_guide_line),

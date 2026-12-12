@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launch screen name under the icon (Android 12+): the tcTV wordmark. -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/tctv_wordmark" android:gravity="center" />

@@ -182,7 +182,7 @@ fun SearchScreen(
     val focusedMeta by vm.focusedMeta.collectAsStateWithLifecycle()
     val metadataMode by vm.metadataMode.collectAsStateWithLifecycle()
     val nowPlaying by liveVm.nowPlaying.collectAsStateWithLifecycle()
-    val nowNext by liveVm.nowNext.collectAsStateWithLifecycle()
+    val nowNext by liveVm.zapGuide.collectAsStateWithLifecycle()
     val livePreviewSetting by liveVm.livePreviewEnabled.collectAsStateWithLifecycle()
     val singleSessionBlocked by liveVm.previewBlockedSingleSession.collectAsStateWithLifecycle()
 
@@ -598,7 +598,7 @@ private fun SearchRow(
 /** A result's poster, 50 × 74, radius 8. */
 @Composable
 private fun SmallPoster(url: String?, placeholder: OwnTVIcon) {
-    Box(Modifier.size(50.mpx, 74.mpx).clip(RoundedCornerShape(8.mpx)).background(StageColors.Ink.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(50.mpx, 74.mpx).clip(tv.own.owntv.ui.theme.stageRounded(8.mpx)).background(StageColors.Ink.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
         if (!url.isNullOrBlank()) AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         else OwnTVIcon(placeholder, StageColors.Dim, Modifier.size(22.mpx))
     }
@@ -619,7 +619,7 @@ private fun PosterPanel(info: VodTitleInfo, series: Boolean, modifier: Modifier 
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .drawBehind { drawBoxShadow(videoShadow, 80.mpx.toPx(), videoR.toPx(), dy = 30.mpx.toPx()) }
-                .clip(RoundedCornerShape(videoR))
+                .clip(tv.own.owntv.ui.theme.stageRounded(videoR))
                 .background(Color.Black),
         ) {
             val frameH = maxHeight
@@ -634,7 +634,7 @@ private fun PosterPanel(info: VodTitleInfo, series: Boolean, modifier: Modifier 
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
                 AsyncImage(
                     model = posterUrl, contentDescription = null, contentScale = ContentScale.Fit,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 40.mpx, top = 36.mpx).height(frameH - 72.mpx).clip(RoundedCornerShape(14.mpx)),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 40.mpx, top = 36.mpx).height(frameH - 72.mpx).clip(tv.own.owntv.ui.theme.stageRounded(14.mpx)),
                 )
             }
             // `.shade`: black 72% at the bottom, clear by 42% up.
@@ -646,7 +646,7 @@ private fun PosterPanel(info: VodTitleInfo, series: Boolean, modifier: Modifier 
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 24.mpx, top = 22.mpx)
-                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.mpx))
+                    .background(Color.Black.copy(alpha = 0.55f), tv.own.owntv.ui.theme.stageRounded(6.mpx))
                     .padding(horizontal = 7.mpx, vertical = 3.mpx),
             )
             var logoFailed by remember(info.logoUrl) { mutableStateOf(false) }

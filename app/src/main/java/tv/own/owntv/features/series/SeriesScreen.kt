@@ -1665,7 +1665,7 @@ private fun EpisodeView(
                                 height = 138.mpx, horizontalPadding = 22.mpx, gap = 24.mpx, radius = 24.mpx,
                                 modifier = epModifierFor(index, ep).fillMaxWidth(),
                             ) { focused ->
-                                Box(Modifier.size(224.mpx, 126.mpx).clip(RoundedCornerShape(14.mpx))) {
+                                Box(Modifier.size(224.mpx, 126.mpx).clip(tv.own.owntv.ui.theme.stageRounded(14.mpx))) {
                                     EpisodeStill(episodeStillUrl(ep, meta, series, "w300"), null)
                                 }
                                 Column(Modifier.weight(1f)) {

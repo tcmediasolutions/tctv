@@ -81,6 +81,9 @@ private fun PlaybackFailure.displayText(): String {
 internal const val DIRECT_TUNE_TIMEOUT_MS = 2_000L
 private const val DIRECT_TUNE_FEEDBACK_MS = 1_500L
 private const val DIRECT_TUNE_PLAYBACK_WAIT_MS = 8_000L
+private const val ZAP_CARD_MIN_MS = 3_000L
+private const val ZAP_CARD_WAIT_MS = 12_000L
+private const val ZAP_TEARDOWN_WAIT_MS = 1_500L
 private const val MAX_DIRECT_TUNE_DIGITS = 5
 private const val PLAYER_SHORTCUT_LONG_PRESS_MS = 600L
 /** Where the skip button sits: above the controls' dock, so the two never touch. */
@@ -318,7 +321,24 @@ fun PlayerHud(
     val canZap = onChannelUp != null && onChannelDown != null
     var channelFlash by remember { mutableIntStateOf(0) }
     var showFlash by remember { mutableStateOf(false) }
-    LaunchedEffect(channelFlash) { if (channelFlash > 0) { showFlash = true; delay(3000); showFlash = false } }
+    // tcTV: on a zap the card stays until the new channel is actually on screen (then 1.5 s more, 3 s at
+    // least), the way a number tune's card does. A slow channel used to drop to a bare black screen with
+    // just the spinner after 3 s; now it keeps saying what is coming. OK's programme info is unchanged:
+    // nothing stops playing, so it shows for the same 3 s as before.
+    LaunchedEffect(channelFlash) {
+        if (channelFlash > 0) {
+            showFlash = true
+            val shownAt = android.os.SystemClock.elapsedRealtime()
+            withTimeoutOrNull(ZAP_CARD_WAIT_MS) {
+                // The outgoing stream can report playing for a beat; wait for it to stop first (briefly).
+                withTimeoutOrNull(ZAP_TEARDOWN_WAIT_MS) { snapshotFlow { isPlaying && !buffering && error == null }.first { !it } }
+                snapshotFlow { (isPlaying && !buffering) || error != null }.first { it }
+            }
+            val waited = android.os.SystemClock.elapsedRealtime() - shownAt
+            delay(maxOf(DIRECT_TUNE_FEEDBACK_MS, ZAP_CARD_MIN_MS - waited))
+            showFlash = false
+        }
+    }
 
     // Engine-switch confirmation toast: a brief "Switched to MPV/ExoPlayer" at the bottom-center when the
     // user flips the engine via the HUD toggle. Mirrors the channel-flash pattern above.
@@ -878,7 +898,7 @@ fun PlayerHud(
                     color = hudInk,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(tv.own.owntv.ui.theme.stageRounded(20.dp))
                         .background(hudShade(0.55f))
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 )

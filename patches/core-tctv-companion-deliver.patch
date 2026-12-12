@@ -1,0 +1,20 @@
+diff --git a/core/src/main/java/tv/own/owntv/core/companion/CompanionController.kt b/core/src/main/java/tv/own/owntv/core/companion/CompanionController.kt
+index f2a4defe..42a96e7e 100644
+--- a/core/src/main/java/tv/own/owntv/core/companion/CompanionController.kt
++++ b/core/src/main/java/tv/own/owntv/core/companion/CompanionController.kt
+@@ -366,6 +366,15 @@ class CompanionController(context: Context, localeStore: LocaleStore) {
+         _lastPayload.value = null
+     }
+ 
++    /**
++     * tcTV: a submission that arrived another way (the tclauncher.app phone page, end-to-end encrypted),
++     * handed on exactly like one from the LAN page.
++     */
++    fun deliver(payload: CompanionPayload) {
++        _lastPayload.value = payload
++        _payloads.tryEmit(payload)
++    }
++
+     /** Permanent teardown for the app-wide singleton. */
+     fun dispose() {
+         server.close()

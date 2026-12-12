@@ -584,6 +584,8 @@ internal fun VideoPlayerGroupRows(
     val timeshiftEnabled by vm.timeshiftEnabled.collectAsStateWithLifecycle()
     val timeshiftWindowMinutes by vm.timeshiftWindowMinutes.collectAsStateWithLifecycle()
     val timeshiftResumeMode by vm.timeshiftResumeMode.collectAsStateWithLifecycle()
+    val appContext = LocalContext.current.applicationContext
+    var preloadNext by remember { mutableStateOf(tv.own.owntv.features.live.ZapPreload.on(appContext)) }
     val afrPauseSecs by vm.afrPauseSecs.collectAsStateWithLifecycle()
     val vodBufferSecs by vm.vodBufferSecs.collectAsStateWithLifecycle()
     val vodNetworkTimeoutSecs by vm.vodNetworkTimeoutSecs.collectAsStateWithLifecycle()
@@ -1064,6 +1066,17 @@ internal fun VideoPlayerGroupRows(
             value = SettingValue.Choice(stringResource(resumeModeLabelRes(timeshiftResumeMode))),
             modifier = Modifier.focusRequester(dialogRowFocus.getValue(Dialog.TIMESHIFT_RESUME)),
             onClick = { savedScroll = scrollState.value; dialog = Dialog.TIMESHIFT_RESUME },
+        )
+        KeyedSettingRow(
+            quickKey = "vp_preload_next",
+            icon = OwnTVIcon.LIVE_TV,
+            title = stringResource(R.string.settings_tctv_preload_next),
+            desc = stringResource(R.string.settings_tctv_preload_next_description),
+            value = SettingValue.Switch(preloadNext),
+            onClick = {
+                preloadNext = !preloadNext
+                tv.own.owntv.features.live.ZapPreload.set(appContext, preloadNext)
+            },
         )
         KeyedSettingRow(
             quickKey = "vp_live_left_right",
@@ -2414,7 +2427,7 @@ private fun SubtitlePreview(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(tv.own.owntv.ui.theme.stageRounded(12.dp))
             .background(SUB_PREVIEW_BRUSH),
         contentAlignment = anchor.alignment(),
     ) {
@@ -2428,7 +2441,7 @@ private fun SubtitlePreview(
             color = textColor,
             modifier = Modifier
                 .padding(10.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .clip(tv.own.owntv.ui.theme.stageRounded(6.dp))
                 .background(boxColor)
                 .padding(horizontal = 10.dp, vertical = 3.dp),
         )

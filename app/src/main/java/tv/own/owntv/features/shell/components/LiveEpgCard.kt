@@ -67,9 +67,9 @@ fun LiveEpgCard(
 
     Row(
         modifier = if (!archive) modifier else modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(tv.own.owntv.ui.theme.stageRounded(8.dp))
             .background(tv.own.owntv.ui.theme.stageAccent.accent.copy(alpha = 0.09f))
-            .border(1.dp, tv.own.owntv.ui.theme.stageAccent.accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .border(1.dp, tv.own.owntv.ui.theme.stageAccent.accent.copy(alpha = 0.45f), tv.own.owntv.ui.theme.stageRounded(8.dp))
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -130,12 +130,12 @@ fun LiveEpgCard(
                     val progress = ((nowMs - entry.startMs) / span).coerceIn(0f, 1f)
                     Spacer(Modifier.height(5.dp))
                     Box(
-                        Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp))
+                        Modifier.fillMaxWidth().height(2.dp).clip(tv.own.owntv.ui.theme.stageRounded(1.dp))
                             .background(hudInk.copy(alpha = 0.18f)),
                     ) {
                         Box(
                             Modifier.fillMaxWidth(progress).height(2.dp)
-                                .clip(RoundedCornerShape(1.dp)).background(tv.own.owntv.ui.theme.stageAccent.accent),
+                                .clip(tv.own.owntv.ui.theme.stageRounded(1.dp)).background(tv.own.owntv.ui.theme.stageAccent.accent),
                         )
                     }
                 }
@@ -200,8 +200,8 @@ fun ZapGuideLines(epg: EpgNowNext?, modifier: Modifier = Modifier) {
             if (span > 0f) {
                 val progress = ((nowMs - entry.startMs) / span).coerceIn(0f, 1f)
                 Spacer(Modifier.height(5.dp))
-                Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(hudInk.copy(alpha = 0.18f))) {
-                    Box(Modifier.fillMaxWidth(progress).height(2.dp).clip(RoundedCornerShape(1.dp)).background(tv.own.owntv.ui.theme.stageAccent.accent))
+                Box(Modifier.fillMaxWidth().height(2.dp).clip(tv.own.owntv.ui.theme.stageRounded(1.dp)).background(hudInk.copy(alpha = 0.18f))) {
+                    Box(Modifier.fillMaxWidth(progress).height(2.dp).clip(tv.own.owntv.ui.theme.stageRounded(1.dp)).background(tv.own.owntv.ui.theme.stageAccent.accent))
                 }
             }
         }

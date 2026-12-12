@@ -320,7 +320,7 @@ private fun ArrowButton(icon: OwnTVIcon, enabled: Boolean, onClick: () -> Unit) 
     StageSurface(
         onClick = onClick, radius = 14.mpx, enabled = enabled, contentAlignment = Alignment.Center,
         modifier = Modifier.size(46.mpx).alpha(if (enabled) 1f else 0.4f),
-        idle = Modifier.background(StageColors.ControlFill, RoundedCornerShape(14.mpx)),
+        idle = Modifier.background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(14.mpx)),
     ) { focused ->
         tv.own.owntv.ui.components.OwnTVIcon(icon, if (focused) stageAccent.onAccent else StageColors.Body, Modifier.size(22.mpx))
     }
@@ -357,7 +357,7 @@ private fun MonthGrid(
                     repeat(7) { c ->
                         val d = start.plusDays((w * 7 + c).toLong())
                         val inMonth = YearMonth.from(d) == month
-                        val shape = RoundedCornerShape(14.mpx)
+                        val shape = tv.own.owntv.ui.theme.stageRounded(14.mpx)
                         val look = when {
                             !inMonth -> Modifier
                             d == day && focused -> Modifier.stageFocusLook(StageFocus.FX, 14.mpx)
@@ -382,7 +382,7 @@ private fun DayCell(d: LocalDate, inMonth: Boolean, past: Boolean, today: Boolea
         Row(verticalAlignment = Alignment.CenterVertically) {
             val number = d.dayOfMonth.toString()
             if (today) {
-                Text(number, style = stageText(20, 800), color = a.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.background(a.accent, RoundedCornerShape(9.mpx)).padding(horizontal = 8.mpx))
+                Text(number, style = stageText(20, 800), color = a.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.background(a.accent, tv.own.owntv.ui.theme.stageRounded(9.mpx)).padding(horizontal = 8.mpx))
             } else {
                 Text(
                     number, style = stageText(20, 700), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -444,7 +444,7 @@ private fun DayPanel(
     val r = 24.mpx
     Column(
         modifier
-            .background(Color(0xFF12181B).copy(alpha = 0.72f), RoundedCornerShape(r))
+            .background(Color(0xFF12181B).copy(alpha = 0.72f), tv.own.owntv.ui.theme.stageRounded(r))
             .drawBehind { drawInnerRing(Color.White.copy(alpha = 0.06f), 1.mpx.toPx(), r.toPx()) }
             .padding(horizontal = 22.mpx, vertical = 20.mpx),
     ) {
@@ -452,7 +452,7 @@ private fun DayPanel(
             Text(
                 stringResource(R.string.sports_offline_saved, savedText(off.savedAt, locale)),
                 style = stageText(17, 500), color = StageColors.Warn, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.mpx).background(StageColors.Warn.copy(alpha = 0.12f), RoundedCornerShape(14.mpx)).padding(horizontal = 16.mpx, vertical = 12.mpx),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.mpx).background(StageColors.Warn.copy(alpha = 0.12f), tv.own.owntv.ui.theme.stageRounded(14.mpx)).padding(horizontal = 16.mpx, vertical = 12.mpx),
             )
         }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
@@ -464,8 +464,8 @@ private fun DayPanel(
             matches.isEmpty() && loading -> Column(Modifier.padding(top = 14.mpx), verticalArrangement = Arrangement.spacedBy(16.mpx)) {
                 repeat(6) { i ->
                     Row(Modifier.height(36.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(52.mpx, 18.mpx).background(StageColors.ControlFill, RoundedCornerShape(6.mpx)))
-                        Box(Modifier.size((280 + i * 20).mpx, 18.mpx).background(StageColors.ControlFill, RoundedCornerShape(6.mpx)))
+                        Box(Modifier.size(52.mpx, 18.mpx).background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(6.mpx)))
+                        Box(Modifier.size((280 + i * 20).mpx, 18.mpx).background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(6.mpx)))
                     }
                 }
             }

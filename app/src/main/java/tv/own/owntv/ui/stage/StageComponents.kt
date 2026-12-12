@@ -82,7 +82,7 @@ enum class StageFocus { FX, FILLED, PRIMARY, POSTER }
 /** A focus treatment on a custom-built element (the audio card), drawn exactly as [StageSurface] draws it. */
 @Composable
 fun Modifier.stageFocusLook(style: StageFocus, radius: Dp): Modifier =
-    stageFocusDecor(style, radius, stageAccent, LocalStagePalette.current)
+    stageFocusDecor(style, tv.own.owntv.ui.theme.corner(radius), stageAccent, LocalStagePalette.current)
 
 private fun Modifier.stageFocusDecor(style: StageFocus, radius: Dp, a: StageAccent, palette: StagePalette) = drawBehind {
     val r = radius.toPx()
@@ -167,7 +167,7 @@ fun StageSurface(
     Box(
         modifier = modifier
             .stageLift(focused, focusStyle)
-            .then(if (focused) Modifier.stageFocusDecor(focusStyle, radius, accent, palette) else idle)
+            .then(if (focused) Modifier.stageFocusDecor(focusStyle, tv.own.owntv.ui.theme.corner(radius), accent, palette) else idle)
             .stageClickable(interaction, enabled, onClick, onLongClick),
         contentAlignment = contentAlignment,
     ) { content(focused) }
@@ -268,7 +268,7 @@ fun StageButton(
         radius = r,
         modifier = modifier.height(height).then(if (round) Modifier.width(height) else Modifier),
         focusStyle = StageFocus.PRIMARY,
-        idle = if (tinted) Modifier.background(a.accent.copy(alpha = 0.2f), RoundedCornerShape(r)) else Modifier.stageGlass(r),
+        idle = if (tinted) Modifier.background(a.accent.copy(alpha = 0.2f), tv.own.owntv.ui.theme.stageRounded(r)) else Modifier.stageGlass(r),
         contentAlignment = Alignment.Center,
     ) { focused ->
         val color = if (focused) a.onAccent else if (tinted) a.accent else StageColors.Text
@@ -364,7 +364,7 @@ fun StageTool(
         onClick = onClick,
         radius = r,
         modifier = modifier.height(48.mpx),
-        idle = if (boxed) Modifier.background(StageColors.ControlFill, RoundedCornerShape(r)) else Modifier,
+        idle = if (boxed) Modifier.background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(r)) else Modifier,
         enabled = enabled,
     ) { focused ->
         Row(
@@ -438,7 +438,7 @@ fun StageSegmented(
             // Coming in from above or below lands on the chosen option, not the nearest one.
             .focusProperties { onEnter = { optionFocus.getOrNull(selected)?.let { runCatching { it.requestFocus() } } } }
             .focusGroup()
-            .background(StageColors.ControlFill, RoundedCornerShape(15.mpx))
+            .background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(15.mpx))
             .padding(4.mpx),
         horizontalArrangement = Arrangement.spacedBy(2.mpx),
     ) {
@@ -448,7 +448,7 @@ fun StageSegmented(
                 onClick = { onSelect(i) },
                 radius = 11.mpx,
                 modifier = Modifier.height(40.mpx).focusRequester(optionFocus[i]),
-                idle = if (on) Modifier.background(LocalStagePalette.current.segmentOn, RoundedCornerShape(11.mpx)) else Modifier,
+                idle = if (on) Modifier.background(LocalStagePalette.current.segmentOn, tv.own.owntv.ui.theme.stageRounded(11.mpx)) else Modifier,
             ) { focused ->
                 val color = when {
                     focused -> a.onAccent
@@ -488,7 +488,7 @@ fun StageTag(text: String, onAccent: Color? = null, tint: Color? = null) {
                     tint != null -> tint.copy(alpha = 0.2f)
                     else -> StageColors.Ink.copy(alpha = 0.08f)
                 },
-                RoundedCornerShape(StageRadii.Tag),
+                tv.own.owntv.ui.theme.stageRounded(StageRadii.Tag),
             )
             .padding(horizontal = 7.mpx, vertical = 3.mpx),
     )
@@ -497,7 +497,7 @@ fun StageTag(text: String, onAccent: Color? = null, tint: Color? = null) {
 /** `.pm`: which playlist a row comes from, outlined in that playlist's colour (see [PlaylistMark]). */
 @Composable
 fun StagePlaylistMark(mark: PlaylistMark) {
-    val shape = RoundedCornerShape(7.mpx)
+    val shape = tv.own.owntv.ui.theme.stageRounded(7.mpx)
     val color = mark.shownColor
     Box(
         Modifier
@@ -765,7 +765,7 @@ fun StageTile(
     content: @Composable ColumnScope.(focused: Boolean) -> Unit,
 ) {
     val r = 26.mpx
-    val idle = Modifier.background(StageColors.Ink.copy(alpha = 0.05f), RoundedCornerShape(r))
+    val idle = Modifier.background(StageColors.Ink.copy(alpha = 0.05f), tv.own.owntv.ui.theme.stageRounded(r))
     if (onClick == null) {
         Column(
             modifier.then(if (focusedLook) Modifier.stageFocusLook(StageFocus.FX, r) else idle).padding(padding),
@@ -830,7 +830,7 @@ fun StagePoster(
                         }
                     },
                 )
-                .clip(RoundedCornerShape(r)),
+                .clip(tv.own.owntv.ui.theme.stageRounded(r)),
         ) {
             artwork()
             if (rating != null) StageRatingChip(rating, Modifier.padding(8.mpx), small = compact)
@@ -904,7 +904,7 @@ fun StageStill(
                         }
                     },
                 )
-                .clip(RoundedCornerShape(r)),
+                .clip(tv.own.owntv.ui.theme.stageRounded(r)),
         ) {
             artwork()
             if (progress != null && progress > 0f) {
@@ -978,7 +978,7 @@ fun StageEpisode(
                         }
                     },
                 )
-                .clip(RoundedCornerShape(r)),
+                .clip(tv.own.owntv.ui.theme.stageRounded(r)),
         ) {
             artwork(if (watched) WatchedFilter else null)
             Text(
@@ -992,7 +992,7 @@ fun StageEpisode(
                     .padding(10.mpx)
                     .height(30.mpx)
                     .defaultMinSize(minWidth = 30.mpx)
-                    .background(badge.copy(alpha = 0.92f), RoundedCornerShape(9.mpx))
+                    .background(badge.copy(alpha = 0.92f), tv.own.owntv.ui.theme.stageRounded(9.mpx))
                     .padding(horizontal = 9.mpx)
                     .wrapContentHeight(Alignment.CenterVertically),
             )
@@ -1048,10 +1048,10 @@ fun StageMenuChoice(
                 modifier = Modifier.weight(1f).height(46.mpx).then(if (on && focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
                 idle = if (on) {
                     Modifier
-                        .background(a.accent.copy(alpha = 0.18f), RoundedCornerShape(r))
+                        .background(a.accent.copy(alpha = 0.18f), tv.own.owntv.ui.theme.stageRounded(r))
                         .drawBehind { drawInnerRing(a.accent.copy(alpha = 0.6f), 1.5f * 1.mpx.toPx(), r.toPx()) }
                 } else {
-                    Modifier.background(StageColors.ControlFill, RoundedCornerShape(r))
+                    Modifier.background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(r))
                 },
                 contentAlignment = Alignment.Center,
             ) { focused ->
@@ -1073,7 +1073,7 @@ fun StageRatingChip(rating: String, modifier: Modifier = Modifier, small: Boolea
         modifier
             .height(if (small) 28.mpx else 32.mpx)
             .defaultMinSize(minWidth = if (small) 66.mpx else 76.mpx)
-            .background(Color(8, 12, 14).copy(alpha = 0.92f), RoundedCornerShape(10.mpx))
+            .background(Color(8, 12, 14).copy(alpha = 0.92f), tv.own.owntv.ui.theme.stageRounded(10.mpx))
             .padding(horizontal = 10.mpx),
         horizontalArrangement = Arrangement.spacedBy(6.mpx),
         verticalAlignment = Alignment.CenterVertically,
@@ -1097,7 +1097,7 @@ fun StageStepper(value: String, onStep: ((Int) -> Unit)? = null) {
     }
     Row(
         Modifier
-            .background(StageColors.ControlFill, RoundedCornerShape(13.mpx))
+            .background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(13.mpx))
             .padding(4.mpx),
         horizontalArrangement = Arrangement.spacedBy(4.mpx),
         verticalAlignment = Alignment.CenterVertically,
@@ -1126,7 +1126,7 @@ fun StageSwitch(on: Boolean) {
     Box(
         Modifier
             .size(56.mpx, 32.mpx)
-            .background(if (on) a.accent else StageColors.Ink.copy(alpha = 0.14f), RoundedCornerShape(16.mpx)),
+            .background(if (on) a.accent else StageColors.Ink.copy(alpha = 0.14f), tv.own.owntv.ui.theme.stageRounded(16.mpx)),
     ) {
         Box(
             Modifier

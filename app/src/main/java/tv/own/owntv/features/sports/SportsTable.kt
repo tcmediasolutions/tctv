@@ -70,7 +70,7 @@ private fun StandingsCells(row: StandingsRow, sport: Sport?, highlight: Boolean,
     val on = if (focused) stageAccent.onAccent else null
     Row(
         Modifier.fillMaxWidth()
-            .then(if (highlight && !focused) Modifier.background(stageAccent.accent.copy(alpha = 0.14f), RoundedCornerShape(10.mpx)) else Modifier)
+            .then(if (highlight && !focused) Modifier.background(stageAccent.accent.copy(alpha = 0.14f), tv.own.owntv.ui.theme.stageRounded(10.mpx)) else Modifier)
             .padding(horizontal = 12.mpx, vertical = 7.mpx),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -108,7 +108,7 @@ internal fun RankingLine(row: RankingRow, leaderPoints: Int, highlight: Boolean 
         val on = if (focused) stageAccent.onAccent else null
         Row(
             Modifier.fillMaxWidth()
-                .then(if (highlight && !focused) Modifier.background(stageAccent.accent.copy(alpha = 0.12f), RoundedCornerShape(10.mpx)) else Modifier)
+                .then(if (highlight && !focused) Modifier.background(stageAccent.accent.copy(alpha = 0.12f), tv.own.owntv.ui.theme.stageRounded(10.mpx)) else Modifier)
                 .padding(horizontal = 12.mpx, vertical = 7.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launch screen icon: the TC mark centred in the splash circle (only the middle two thirds show). -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/tctv_mark"
+    android:insetLeft="20%" android:insetRight="20%" android:insetTop="30%" android:insetBottom="30%" />

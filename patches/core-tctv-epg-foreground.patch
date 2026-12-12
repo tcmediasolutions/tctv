@@ -1,0 +1,33 @@
+diff --git a/core/src/main/java/tv/own/owntv/core/sync/work/EpgSyncWorker.kt b/core/src/main/java/tv/own/owntv/core/sync/work/EpgSyncWorker.kt
+index 7f6bcddc..8c79a6eb 100644
+--- a/core/src/main/java/tv/own/owntv/core/sync/work/EpgSyncWorker.kt
++++ b/core/src/main/java/tv/own/owntv/core/sync/work/EpgSyncWorker.kt
+@@ -68,6 +68,7 @@ class EpgSyncWorker(
+         // background in some states, and a guide that syncs the old way is what shipped until now.
+         // Losing the promotion must never lose the sync with it.
+         runCatching { setForeground(progress.foregroundInfo()) }
++            .onSuccess { promoted = true }
+             .onFailure { Log.i(TAG, "EPG sync stays in the background: ${it.message}") }
+ 
+         try {
+@@ -115,6 +116,9 @@ class EpgSyncWorker(
+         }
+     }
+ 
++    /** The work got its foreground notification (Android 12+ can refuse it from the background). */
++    @Volatile private var promoted = false
++
+     private inner class ProgressPublisher(
+         private val baseProgrammes: Int,
+         private val sourceId: Long,
+@@ -177,7 +181,9 @@ class EpgSyncWorker(
+             // And to the ongoing notification, far more slowly — it is read by a person, and
+             // rebuilding it at the parser's rate is work for nothing. Async and swallowed: the
+             // service is already running by now, and a refused update must not end the sync.
+-            if (now - lastNotifiedAtMs >= NOTIFICATION_INTERVAL_MS) {
++            // Only while the work really is in the foreground: once Android refused the promotion,
++            // every update would be refused too, and WorkManager logs each refusal as an error.
++            if (promoted && now - lastNotifiedAtMs >= NOTIFICATION_INTERVAL_MS) {
+                 lastNotifiedAtMs = now
+                 runCatching { setForegroundAsync(foregroundInfo(programmes)) }
+             }

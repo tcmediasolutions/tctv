@@ -229,6 +229,9 @@ fun OwnTVShell(
     var sportsEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
     // Home's Live sports row opens a match page through the same request the player's Match button uses.
     val sportsMatchRequests = koinInject<tv.own.owntv.features.sports.SportsPlayback>()
+    // A match handed in from outside (launcher ticker, alert): go to Sports, whose screen opens it.
+    val externalMatch by sportsMatchRequests.pendingMatch.collectAsStateWithLifecycle()
+    LaunchedEffect(externalMatch) { if (externalMatch != null && selectedSection != MainSection.SPORTS) onSelectSection(MainSection.SPORTS) }
     // More › Settings opens Settings at a group, or with its search open.
     var settingsStart by remember { mutableStateOf<tv.own.owntv.features.shell.components.SettingsStart?>(null) }
     // The playlist pill's place on screen, where the playlist menu redraws it above its scrim.
@@ -355,6 +358,38 @@ fun OwnTVShell(
             },
         )
     }
+    // Live "now playing": while a live channel is up in a player, tell (a) the system media session, so a TV
+    // card / Home Assistant media player shows the programme, channel, number, logo and progress, and (b) the
+    // Home Assistant webhook, which channel and programme it is (it only sends when something changed).
+    // Re-reads every 20 s so a programme change is reported soon after the guide slot rolls over. Not live TV
+    // (movies, series, catch-up) or no player = cleared / "stopped".
+    val haWebhook = koinInject<tv.own.owntv.features.homeassistant.NowPlayingWebhook>()
+    val haPreviewChannel by liveVm.previewChannel.collectAsStateWithLifecycle()
+    LaunchedEffect(playerMode, zapSource, catchupActive, haPreviewChannel?.id) {
+        val live = playerMode != PlayerMode.NONE && zapSource == MainSection.LIVE_TV && !catchupActive
+        if (!live) {
+            playbackSession.setLiveInfo(null)
+            haWebhook.update(null)
+            return@LaunchedEffect
+        }
+        while (true) {
+            val snap = liveVm.playingChannel?.let { liveVm.nowPlayingSnapshot(it) }
+            playbackSession.setLiveInfo(
+                snap?.let {
+                    tv.own.owntv.player.PlaybackSession.LiveNowInfo(
+                        channel = it.channel, channelNumber = it.channelNumber, logoUrl = it.logo,
+                        program = it.program, startMs = it.startMs, endMs = it.endMs,
+                    )
+                },
+            )
+            haWebhook.update(snap)
+            kotlinx.coroutines.delay(20_000)
+        }
+    }
+    // Leaving the app (Home, the app closed or killed with the shell) ends the loop above without a word, which left
+    // Home Assistant on "playing": say stopped on the way out.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { haWebhook.update(null) }
+    DisposableEffect(Unit) { onDispose { haWebhook.update(null) } }
     // The pool outlives this composable (it is app-wide), the grid state does not. If the shell is torn
     // down with the grid up, release its engines and stream claims, or they play on as ghosts that
     // refuse later tiles and recordings.
@@ -1061,7 +1096,11 @@ fun OwnTVShell(
         tv.own.owntv.features.shell.components.LocalClockWeather provides (weatherInfo to weatherFahrenheit),
     ) {
     Box(
-        modifier = modifier.fillMaxSize().background(shellBase)
+        // tcTV: no page fill under the browse UI when the Stage page there covers every pixel anyway.
+        modifier = modifier.fillMaxSize().then(
+            if (playerMode != PlayerMode.FULLSCREEN && !isOffline && tv.own.owntv.ui.stage.stageBackgroundOpaque()) Modifier
+            else Modifier.background(shellBase),
+        )
             .onPreviewKeyEvent { e ->
                 if (e.type == KeyEventType.KeyDown) {
                     if (e.key == Key.DirectionLeft || e.key == Key.DirectionRight) railKeyAt = android.os.SystemClock.uptimeMillis()
@@ -1219,8 +1258,9 @@ fun OwnTVShell(
                     .weight(1f)
                     .fillMaxSize()
                     // Transparent while Glass is on, so the picture or the Stage page shows through the gaps
-                    // between the panels; the page colour otherwise.
-                    .background(shellBase)
+                    // between the panels; the page colour otherwise. tcTV: skipped when the Stage page below
+                    // paints every pixel itself — one full-screen pass less on every frame.
+                    .then(if (tv.own.owntv.ui.stage.stageBackgroundOpaque()) Modifier else Modifier.background(shellBase))
                     // The Stage page, across the whole width — under a docked rail's reserve too.
                     // Over a picture it draws only the Accent light; the picture shows through.
                     .stageBackground(tv.own.owntv.ui.theme.stageAccent.accent),
@@ -1325,6 +1365,10 @@ fun OwnTVShell(
 
                         selectedSection == MainSection.HOME -> HomeScreen(
                             vm = homeVm,
+                            // The rail's own sections, in its order; Movies & Shows is always in the rail.
+                            shortcuts = listOf(MainSection.LIVE_TV, MainSection.SPORTS, MainSection.EPG, MainSection.MOVIES)
+                                .filter { it == MainSection.MOVIES || it in visibleSections },
+                            onOpenSection = { onSelectSection(it) },
                             movieVm = movieVm,
                             seriesVm = seriesVm,
                             // Skip the fullscreen player when the global external-player toggle is on
@@ -1451,9 +1495,9 @@ fun OwnTVShell(
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        selectedSection == MainSection.MOVIES -> MoviesScreen(
-                            onFullscreen = { openFullscreen() },
+                        selectedSection == MainSection.MOVIES -> tv.own.owntv.features.shows.ShowsScreen(
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
+                            contentStart = if (navStyle == tv.own.owntv.core.settings.SettingsRepository.NavStyle.DOCKED) 64.mpx else 150.mpx,
                             restoreFocus = restoreFocus,
                             onRestored = { restoreFocus = false },
                             onEntryHook = { vodEntry = it },
@@ -1548,9 +1592,11 @@ fun OwnTVShell(
                 length = navLength,
                 selected = selectedSection,
                 visibleSections = visibleSections,
-                onSelect = selectFromNav,
-                count = { section -> railCounts[section]?.takeIf { it > 0 } },
-                detail = { section -> railDetail(section, railDetails) },
+                onSelect = { section ->
+                    selectFromNav(section)
+                },
+                count = { section -> if (section == MainSection.MOVIES) null else railCounts[section]?.takeIf { it > 0 } },
+                detail = { section -> if (section == MainSection.MOVIES) null else railDetail(section, railDetails) },
                 profileName = profileName.ifBlank { stringResource(R.string.common_own_tv_user) },
                 profileLine = stringResource(R.string.shell_rail_profile_line, playlistLabel),
                 onSwitchProfile = onSwitchProfile,
@@ -1679,7 +1725,7 @@ fun OwnTVShell(
                 // scales with the panel + UI zoom (never a fixed-size box).
                 Modifier.align(miniPos.alignment).padding(24.dp)
                     .fillMaxWidth(tv.own.owntv.core.player.MiniPlayerSize.fraction(miniSizePct)).aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(14.dp)).background(Color.Black)
+                    .clip(tv.own.owntv.ui.theme.stageRounded(14.dp)).background(Color.Black)
             }).then(pipSource),
         ) {
             // "Promote Preview": a Live channel playing on ExoPlayer renders the ExoPlayer surface — in BOTH
@@ -1902,7 +1948,7 @@ fun OwnTVShell(
                     // Guide card for the playing channel (nowNext follows previewChannel = what's playing).
                     liveEpgCard = if (isLiveChannel) {
                         {
-                            val epg by liveVm.nowNext.collectAsStateWithLifecycle()
+                            val epg by liveVm.zapGuide.collectAsStateWithLifecycle()
                             val archiveEpg by liveVm.archiveNowNext.collectAsStateWithLifecycle()
                             val watching by liveVm.watchingWallMs.collectAsStateWithLifecycle()
                             // Stacked: what was on air at the replayed moment, then what is on air now.
@@ -2241,7 +2287,10 @@ fun OwnTVShell(
         val updateCheckOnStart by settingsRepo.updateCheckOnStart.collectAsStateWithLifecycle(initialValue = false)
         LaunchedEffect(updateCheckOnStart) {
             // Once per launch: a rebuilt shell must not bring the "latest version" card back.
-            if (updateCheckOnStart && !showStartupToast && !shellVm.startupUpdateCheckDone) {
+            // tcTV updates arrive through the store or our own installs, not upstream GitHub releases: no startup check
+            // (it pointed at a repository that does not exist and showed an HTTP 404 message on every launch).
+            val selfUpdates = false
+            if (selfUpdates && updateCheckOnStart && !showStartupToast && !shellVm.startupUpdateCheckDone) {
                 kotlinx.coroutines.delay(5_000)
                 shellVm.startupUpdateCheckDone = true
                 showStartupToast = true

@@ -126,9 +126,9 @@ internal fun CircleButton(icon: OwnTVIcon, size: Int, modifier: Modifier = Modif
 internal fun TransportCapsule(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(
         modifier
-            .clip(RoundedCornerShape(44.dp))
+            .clip(tv.own.owntv.ui.theme.stageRounded(44.dp))
             .background(hudShade(0.55f))
-            .border(1.dp, hudInk.copy(alpha = 0.10f), RoundedCornerShape(44.dp))
+            .border(1.dp, hudInk.copy(alpha = 0.10f), tv.own.owntv.ui.theme.stageRounded(44.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .focusGroup(),
         verticalAlignment = Alignment.CenterVertically,
@@ -147,8 +147,8 @@ internal fun Dock(modifier: Modifier = Modifier, content: @Composable ColumnScop
     // which floats above band A — outside the dock.
     Column(
         modifier
-            .background(hudShade(0.55f), RoundedCornerShape(22.dp))
-            .border(1.dp, hudInk.copy(alpha = 0.10f), RoundedCornerShape(22.dp))
+            .background(hudShade(0.55f), tv.own.owntv.ui.theme.stageRounded(22.dp))
+            .border(1.dp, hudInk.copy(alpha = 0.10f), tv.own.owntv.ui.theme.stageRounded(22.dp))
             .padding(horizontal = 18.dp, vertical = 12.dp),
         content = content,
     )
@@ -195,7 +195,7 @@ internal fun LiveStateBadge(offsetSec: Int?) {
         ).value
     }
     Row(
-        Modifier.clip(RoundedCornerShape(7.dp)).background(tint.copy(alpha = 0.85f)).padding(horizontal = 9.dp, vertical = 3.dp),
+        Modifier.clip(tv.own.owntv.ui.theme.stageRounded(7.dp)).background(tint.copy(alpha = 0.85f)).padding(horizontal = 9.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -227,7 +227,7 @@ internal fun GoLivePill(enabled: Boolean, onClick: () -> Unit) {
         radius = 12.dp,
         modifier = Modifier.width(GO_LIVE_SLOT_DP.dp).heightIn(min = 44.dp),
         focusStyle = StageFocus.FILLED,
-        idle = Modifier.background(Color(0xFFDC3232).copy(alpha = 0.85f), RoundedCornerShape(12.dp)),
+        idle = Modifier.background(Color(0xFFDC3232).copy(alpha = 0.85f), tv.own.owntv.ui.theme.stageRounded(12.dp)),
         accent = hudFocus(ring = hudInk),
         contentAlignment = Alignment.Center,
     ) { focused ->
@@ -437,7 +437,7 @@ internal fun SeekBar(
             // Centred on the thumb but held inside the bar, so it never slides off either end.
             Box(Modifier.fillMaxWidth()) {
                 Box(
-                    Modifier.atFraction(frac).offset(y = (-32).dp).clip(RoundedCornerShape(8.dp)).background(hudShade(0.9f)).padding(horizontal = 8.dp, vertical = 3.dp),
+                    Modifier.atFraction(frac).offset(y = (-32).dp).clip(tv.own.owntv.ui.theme.stageRounded(8.dp)).background(hudShade(0.9f)).padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {
                     Text(
                         stringResource(R.string.player_time_remaining, formatTime((durationMs - positionMs).coerceAtLeast(0))),
@@ -537,7 +537,7 @@ internal fun LiveTimelineBar(
         if (focused) {
             Playhead(frac)
             Box(Modifier.fillMaxWidth(frac), contentAlignment = Alignment.CenterEnd) {
-                Box(Modifier.padding(bottom = 30.dp).clip(RoundedCornerShape(8.dp)).background(hudShade(0.9f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                Box(Modifier.padding(bottom = 30.dp).clip(tv.own.owntv.ui.theme.stageRounded(8.dp)).background(hudShade(0.9f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
                     // What you are scrubbing INTO, by name — "20:54 · Premier League" says far more than
                     // "−12:04 behind" about whether to stop here. Falls back to the bare offset wherever
                     // the guide has nothing for this channel.

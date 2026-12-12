@@ -159,6 +159,13 @@ fun DrawScope.drawVerticalFade(colors: List<Color>, startY: Float, endY: Float, 
  * [vertical] is false — spanning the whole element, drawn from a cached image. A horizontal wash runs
  * from the reading start: right to left in Arabic, where the title it darkens for sits on the right.
  */
+/** tcTV: [gradientWash] as a draw call, for a background that is baked once (StageDraw's bakedStage). */
+fun DrawScope.drawGradientWash(vertical: Boolean, vararg stops: Pair<Float, Color>) {
+    val kind = if (vertical) GradientTextures.Kind.VERTICAL else GradientTextures.Kind.HORIZONTAL
+    val texture = GradientTextures.get(kind, stops.map { it.second }, stops.map { it.first })
+    drawImage(image = texture, dstSize = IntSize(ceil(size.width).toInt(), ceil(size.height).toInt()))
+}
+
 fun Modifier.gradientWash(vertical: Boolean, vararg stops: Pair<Float, Color>): Modifier {
     val colors = stops.map { it.second }
     val positions = stops.map { it.first }

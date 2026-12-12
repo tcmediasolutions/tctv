@@ -50,6 +50,12 @@ class SportsPlayback(
     /** The match page the player's *Match* button asked for, and the channel Back from it returns to. */
     val pendingMatch = MutableStateFlow<Pair<Match, ChannelEntity?>?>(null)
 
+    /**
+     * Set when a *live* score on Home is tapped: the match page it opens then runs Find channels by itself;
+     * the best channel plays in its preview box (not full screen). Cleared once the search has ended.
+     */
+    @Volatile var autoPlayKey: String? = null
+
     /** The team page Settings → Sports → My teams asked for: the section opens on it. */
     val pendingTeam = MutableStateFlow<tv.own.owntv.core.sports.FollowedTeam?>(null)
 

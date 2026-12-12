@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- tcTV's own strings (English). OwnTV's translated strings live in the core. -->
+<resources>
+    <!-- Guide sync popup: how many programmes have been read so far. %s is the formatted number. -->
+    <plurals name="tctv_guide_programs">
+        <item quantity="one">%s program</item>
+        <item quantity="other">%s programs</item>
+    </plurals>
+    <string name="tctv_remote_qr">QR code for adding a playlist from your phone</string>
+    <string name="tctv_remote_any_network">Scan with your phone, or go to tclauncher.app/tv and enter</string>
+    <string name="tctv_remote_same_wifi">On the same Wi‑Fi you can also open %1$s (PIN %2$s).</string>
+    <!-- tcTV: the add-from-phone page now also works from any network through tclauncher.app (CloudRemote.kt). These replace core's same-Wi-Fi wording. -->
+    <string name="settings_line_add_from_phone">Fill it in on your phone, from any network</string>
+    <string name="settings_help_add_from_phone">Scan the code with your phone, or go to tclauncher.app/tv and enter it. Fill in your playlist there; it is locked so only this TV can read it, then it appears here for you to start the import. On the same Wi-Fi the TV\'s own address works too.</string>
+    <string name="setup_phone_card_line">Fill it in on your phone — fastest</string>
+    <!-- tcTV: Settings → Video player, ZapPreload.kt -->
+    <string name="settings_tctv_preload_next">Preload the next channel</string>
+    <string name="settings_tctv_preload_next_description">Channel up or down plays at once: the channel you would zap to next starts in the background while you watch. It uses a second connection to your provider. If your plan allows only one, tcTV notices the first time and stops preloading from that playlist.</string>
+    <!-- Sports: "Pick your teams" (SportsTeamPicker.kt), the + Teams chip on the Sports chip row. -->
+    <string name="tctv_teams_title">Pick your teams</string>
+    <string name="tctv_teams_sub">Their games show first, under My teams and on tcLauncher\'s scores row. OK follows a team, OK again stops.</string>
+    <string name="tctv_teams_add">Teams</string>
+    <string name="tctv_teams_done">Done</string>
+    <string name="tctv_teams_loading">Loading teams…</string>
+    <string name="tctv_teams_failed">Couldn\'t load this league\'s teams. Check the connection, then pick the league again.</string>
+    <string name="tctv_teams_none">No team by that name in the sports you follow.</string>
+    <!-- A league chip: %1$s = the sport\'s emoji, %2$s = the league (NFL); with %3$d = teams followed in it. -->
+    <string name="tctv_teams_league">%1$s %2$s</string>
+    <string name="tctv_teams_league_count">%1$s %2$s · %3$d</string>
+    <!-- Settings › Sports: Top 25 / top seeds count as My teams (TopTeams.kt). Off by default. -->
+    <string name="tctv_top25_title">Top 25 count as My teams</string>
+    <string name="tctv_top25_desc">College football and basketball: games with an AP Top 25 team show first and under My teams. Updates each week.</string>
+    <string name="tctv_seeds_title">Top 4 seeds count as My teams</string>
+    <string name="tctv_seeds_desc">NFL and NBA: games with a top-four seed in either conference show first and under My teams.</string>
+</resources>

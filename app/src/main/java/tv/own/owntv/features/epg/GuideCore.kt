@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.focus.FocusRequester
@@ -65,6 +66,9 @@ internal object GuideGridDefaults {
  * ↺ icons and the time in 14 dim. The cell at [focusTime] is the focused one: accent fill, 2 px focus
  * ring and glow. One Canvas per row rather than a node per programme, so a week of guide scrolls light.
  */
+/** The guide screen's shared [androidx.compose.ui.text.TextMeasurer] for every row's programme cells. */
+internal val LocalGuideTextMeasurer = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.text.TextMeasurer?> { null }
+
 @Composable
 internal fun ProgrammeStripCanvas(
     programmes: List<EpgProgrammeEntity>,
@@ -77,9 +81,16 @@ internal fun ProgrammeStripCanvas(
     reminderStarts: Set<Long>,
     /** How far the timeline is scrolled, shared by every row and the ruler. Read only while drawing. */
     scrollPx: () -> Int,
+    /** tcTV: the colour of this channel's group (sports, news, …) when the feed gives programmes no category. */
+    rowTint: Color? = null,
+    /** tcTV: draw the cells only, no text or decorations — while the guide is scrolling fast. Read while drawing. */
+    liteDraw: () -> Boolean = { false },
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val measurer = rememberTextMeasurer(cacheSize = 64)
+    // One measurer for the whole guide when the screen gives one (a row scrolled in finds "Paid
+    // Programming" and "5:30 – 6:00 AM" already laid out); colours are applied when drawing, so focus
+    // and the past-programme fade never miss the cache.
+    val measurer = LocalGuideTextMeasurer.current ?: rememberTextMeasurer(cacheSize = 64)
     val a = tv.own.owntv.ui.theme.stageAccent
     val px = with(density) { 1.mpx.toPx() }
     val pxPerMin = with(density) { GuideGridDefaults.PxPerMin.toPx() }
@@ -97,9 +108,25 @@ internal fun ProgrammeStripCanvas(
     val palette = tv.own.owntv.ui.theme.LocalStagePalette.current
     // A row with nothing in the window says so, rather than looking broken.
     val emptyText = stringResource(R.string.content_epg_no_programme)
+    // tcTV: a whole row with no listings says what to do; the programme on now shows how much is left,
+    // a bar of how far in it is, a LIVE tag for live events, and a stripe for its category.
+    val emptyRowText = stringResource(R.string.tctv_epg_no_listings)
+    val leftT = stringResource(R.string.home_time_left)
+    val minT = stringResource(R.string.player_duration_minutes)
+    val hmT = stringResource(R.string.home_duration_hours_minutes)
+    fun leftText(min: Long): String {
+        val loc = java.util.Locale.getDefault()
+        val d = if (min >= 60) String.format(loc, hmT, (min / 60).toInt(), (min % 60).toInt()) else String.format(loc, minT, min.toInt())
+        return String.format(loc, leftT, d)
+    }
+    val liveWord = stringResource(R.string.tctv_live)
+    val chipStyle = tv.own.owntv.ui.theme.stageText(12, 800).copy(color = Color.White)
+    val liveRed = Color(0xFFE5484D)
     // Clipped at the timeline's left edge only, so a focused cell's glow still spills up and down.
-    Canvas(Modifier.fillMaxSize()) {
+    // Its own layer, so a row that has not changed is replayed rather than redrawn as the list scrolls.
+    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
         val scrollPx = scrollPx()
+        val lite = focusTime == null && liteDraw()
         clipRect(left = 0f, top = -size.height, right = size.width + 40 * px, bottom = size.height * 2) {
         // The focused cell's ring. In light the focus colour is the accent, the cell's own fill, so the
         // ring stands off it with a page-coloured gap first (`.mine.light .gcell.f`: 2.5 page + 2.5 accent).
@@ -155,6 +182,15 @@ internal fun ProgrammeStripCanvas(
             } else {
                 drawRoundRect(ink.copy(alpha = (if (isNow) 0.085f else 0.045f) * fade), Offset(x, 0f), Size(w, h), r)
             }
+            if (lite) return@forEachIndexed
+            (guideCategoryColor(p) ?: rowTint)?.takeIf { w > 40 * px }?.let { c ->
+                drawRoundRect(c.copy(alpha = fade), Offset(maxOf(x, 0f) + 5 * px, 10 * px), Size(4 * px, h - 20 * px), CornerRadius(2 * px))
+            }
+            if (isNow && w > 20 * px) {
+                val prog = ((now - p.startMs).toFloat() / (p.stopMs - p.startMs).coerceAtLeast(1)).coerceIn(0f, 1f)
+                val bx = maxOf(x, 0f) + 8 * px; val bw = (x + w - 8 * px) - bx
+                if (bw > 0) drawRoundRect((if (focused) a.onAccent else a.accent).copy(alpha = 0.9f), Offset(bx, h - 6 * px), Size(bw * prog, 3 * px), CornerRadius(1.5f * px))
+            }
             // Text starts at the visible part of a cell that began before the timeline's left edge.
             val tx = maxOf(x, 0f)
             val textW = (x + w - tx - 28 * px).toInt()
@@ -162,8 +198,18 @@ internal fun ProgrammeStripCanvas(
             val titleColor = if (focused) a.onAccent else textColor.copy(alpha = fade)
             val smallColor = if (focused) Color.Black.copy(alpha = 0.6f) else dimColor.copy(alpha = fade)
             val iconColor = if (focused) a.onAccent else a.accent.copy(alpha = fade)
-            val title = measurer.measure(p.title, titleStyle.copy(color = titleColor), overflow = TextOverflow.Ellipsis, maxLines = 1, softWrap = false, constraints = Constraints(maxWidth = textW))
-            drawText(title, topLeft = Offset(tx + 14 * px, 8 * px))
+            var titleX = tx + 14 * px
+            if (isNow && guideLooksLive(p, sportsRow = rowTint == SportsGreen)) {
+                val chip = measurer.measure(liveWord, chipStyle, maxLines = 1, softWrap = false)
+                val cw = chip.size.width + 12 * px
+                if (cw + 40 * px < textW) {
+                    drawRoundRect(liveRed, Offset(titleX, 10 * px), Size(cw, chip.size.height + 4 * px), CornerRadius(5 * px))
+                    drawText(chip, topLeft = Offset(titleX + 6 * px, 12 * px))
+                    titleX += cw + 8 * px
+                }
+            }
+            val title = measurer.measure(p.title, titleStyle, overflow = TextOverflow.Ellipsis, maxLines = 1, softWrap = false, constraints = Constraints(maxWidth = (textW - (titleX - tx - 14 * px)).toInt().coerceAtLeast(1)))
+            drawText(title, color = titleColor, topLeft = Offset(titleX, 8 * px))
             // The small line: icons first, 8 apart, then the time.
             var cx = tx + 14 * px
             val lineTop = 8 * px + title.size.height + 3 * px
@@ -178,14 +224,15 @@ internal fun ProgrammeStripCanvas(
             if (p.id in catchupIds) glyph(OwnTVIcon.REWIND, iconColor)
             val timeW = (x + w - 14 * px - cx).toInt()
             if (timeW > 4) {
-                val time = measurer.measure(labels[i], timeStyle.copy(color = smallColor), overflow = TextOverflow.Ellipsis, maxLines = 1, softWrap = false, constraints = Constraints(maxWidth = timeW))
-                drawText(time, topLeft = Offset(cx, lineTop))
+                val timeLabel = if (isNow) labels[i] + " \u00b7 " + leftText(((p.stopMs - now).coerceAtLeast(0) + 59_999) / 60_000) else labels[i]
+                val time = measurer.measure(timeLabel, timeStyle, overflow = TextOverflow.Ellipsis, maxLines = 1, softWrap = false, constraints = Constraints(maxWidth = timeW))
+                drawText(time, color = smallColor, topLeft = Offset(cx, lineTop))
             }
         }
         // Nothing on anywhere in view: say so, rather than a row that looks broken.
-        if (!drawnAny) {
+        if (!drawnAny && !lite) {
             drawRoundRect(ink.copy(alpha = 0.03f), Offset(3 * px, 0f), Size(viewW - 6 * px, h), r)
-            val label = measurer.measure(emptyText, timeStyle.copy(color = dimColor), maxLines = 1, softWrap = false)
+            val label = measurer.measure(emptyRowText, timeStyle.copy(color = dimColor), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, constraints = Constraints(maxWidth = (viewW - 34 * px).toInt().coerceAtLeast(1)))
             drawText(label, topLeft = Offset(17 * px, (h - label.size.height) / 2f))
         }
     } }
@@ -378,3 +425,38 @@ internal fun CatchupPlayerChooser(
         )
     }
 }
+
+// tcTV: how a programme reads at a glance in the grid.
+private val SportWords = Regex("(?i)sport|football|basketball|baseball|hockey|soccer|golf|tennis|boxing|mma|racing|wrestling|rugby|cricket")
+private val NewsWords = Regex("(?i)news")
+private val MovieWords = Regex("(?i)movie|film")
+private val KidsWords = Regex("(?i)kids|children|animation|family")
+private val LiveTitle = Regex("(?i)\\(live\\)|^live:|\\s-\\s*live$")  // not "Live PD" or "Live with Kelly"
+private val GameTitle = Regex("(?i)\\bvs\\.?\\s|\\s@\\s|\\sv\\.?\\s")  // "A vs B", "A @ B", "A v B" (not "at": "Day at the Races")
+
+internal val SportsGreen = Color(0xFF22C55E)
+
+/** Sports green, news blue, movies purple, kids orange, from a category or group name. */
+internal fun kindColor(text: String?): Color? {
+    val c = text ?: return null
+    return when {
+        SportWords.containsMatchIn(c) -> SportsGreen
+        NewsWords.containsMatchIn(c) -> Color(0xFF3B82F6)
+        MovieWords.containsMatchIn(c) -> Color(0xFF8B5CF6)
+        KidsWords.containsMatchIn(c) -> Color(0xFFF97316)
+        else -> null
+    }
+}
+
+/** The stripe colour for a programme's own category, when the feed gives one. */
+internal fun guideCategoryColor(p: EpgProgrammeEntity): Color? = kindColor(p.categories)
+
+/** The group colour for each channel group (category id), set by the guide from the group names. */
+internal object GuideGroupTint { @Volatile var byCategory: Map<Long, Color> = emptyMap() }
+
+/** A live event: the title says so ("(Live)"), or a sports listing that names a match ("A vs B", "A at B"). */
+private val FillerTitle = Regex("(?i)^(up next|upcoming|ended)\\b")  // Dispatcharr dummy-guide blocks around an event
+
+internal fun guideLooksLive(p: EpgProgrammeEntity, sportsRow: Boolean = false): Boolean =
+    !FillerTitle.containsMatchIn(p.title) &&
+        (LiveTitle.containsMatchIn(p.title) || ((sportsRow || p.categories?.let { SportWords.containsMatchIn(it) } == true) && GameTitle.containsMatchIn(p.title)))

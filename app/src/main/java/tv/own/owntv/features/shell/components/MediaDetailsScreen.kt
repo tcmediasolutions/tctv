@@ -119,7 +119,7 @@ fun MediaDetailsScreen(details: MediaDetailsUi, onExit: () -> Unit, modifier: Mo
                     if (!details.posterUrl.isNullOrBlank()) {
                         AsyncImage(
                             model = details.posterUrl, contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.width(220.mpx).aspectRatio(2f / 3f).clip(RoundedCornerShape(20.mpx)),
+                            modifier = Modifier.width(220.mpx).aspectRatio(2f / 3f).clip(tv.own.owntv.ui.theme.stageRounded(20.mpx)),
                         )
                     }
                     Column(Modifier.weight(1f)) {
@@ -175,7 +175,7 @@ private fun CastGrid(cast: List<tv.own.owntv.core.metadata.CastMember>) {
             Column(Modifier.width(132.mpx), horizontalAlignment = Alignment.CenterHorizontally) {
                 val photo = tv.own.owntv.core.metadata.MetadataImages.profile(member.profilePath)
                 Box(
-                    Modifier.size(112.mpx).clip(RoundedCornerShape(56.mpx)).background(StageColors.Ink.copy(alpha = 0.06f)),
+                    Modifier.size(112.mpx).clip(tv.own.owntv.ui.theme.stageRounded(56.mpx)).background(StageColors.Ink.copy(alpha = 0.06f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (photo != null) {

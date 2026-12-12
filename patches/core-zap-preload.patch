@@ -1,0 +1,509 @@
+diff --git a/core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftManager.kt b/core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftManager.kt
+index d94359c6..f6b3f97d 100644
+--- a/core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftManager.kt
++++ b/core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftManager.kt
+@@ -66,16 +66,32 @@ class TimeshiftManager(
+ 
+     private var active: Buffer? = null
+     private var parked: Buffer? = null
++    /**
++     * tcTV: the channel the user is predicted to zap to next, already downloading so the zap plays from a
++     * saved copy at once. At most one; any park of the watched buffer (a zap elsewhere, nobody watching)
++     * closes it, so it never holds a provider connection on its own. See [preload].
++     */
++    private var warm: Buffer? = null
+     private var watchingKey: String? = null
+     private var replaceJob: Job? = null
+ 
+     private val _gaveUp = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 4)
+ 
++    private val _preloadConflict = MutableSharedFlow<Long>(extraBufferCapacity = 4)
++
++    /**
++     * tcTV: the playlist (source id) whose watched channel stopped receiving while a preload ran — a
++     * provider that allows one stream drops one of the two. The preload is already closed.
++     */
++    val preloadConflict: SharedFlow<Long> = _preloadConflict.asSharedFlow()
++
++    private var guardJob: Job? = null
++
+     /** `token to reason`: a buffer that had been playing lost its connection for good. It is closed. */
+     val gaveUp: SharedFlow<Pair<String, String>> = _gaveUp.asSharedFlow()
+ 
+     /** What [open] hands back: the buffer, and where the user was when they last left it (a return). */
+-    class Opened(val session: TimeshiftSession, val resumeAtWallMs: Long?)
++    class Opened(val session: TimeshiftSession, val resumeAtWallMs: Long?, val preloaded: Boolean = false)
+ 
+     /**
+      * The buffer for [channelKey], downloading: the running one, the parked one woken up, or a new one.
+@@ -90,6 +106,8 @@ class TimeshiftManager(
+         firstPieceTimeoutMs: Long,
+         /** What was on screen of the channel being left, for its own "Resume from buffer" later. */
+         leavingWallMs: Long? = null,
++        /** tcTV: a copy kept only for preloading — see [TimeshiftRules.LEAN_START_BYTES]. */
++        lean: Boolean = false,
+     ): Opened? {
+         val windowMs = windowMinutes * 60_000L
+         synchronized(lock) {
+@@ -99,6 +117,15 @@ class TimeshiftManager(
+                 current.windowMs = windowMs
+                 return Opened(current.session, null)
+             }
++            // tcTV: the zap that was predicted — the copy is already downloading.
++            val hit = warm?.takeIf { it.session.channelKey == channelKey && it.download != null }
++            if (hit != null) {
++                warm = null
++                current?.let { parkLocked(it, leftAtWallMs = leavingWallMs) }
++                hit.windowMs = windowMs
++                active = hit
++                return Opened(hit.session, null, preloaded = true)
++            }
+             // The parked buffer is taken out BEFORE the channel being left is parked: parking evicts
+             // whatever is parked, and on a return (A → B → A) that is exactly the buffer wanted.
+             val waiting = parked?.takeIf { it.session.channelKey == channelKey }
+@@ -120,11 +147,11 @@ class TimeshiftManager(
+         }
+         val folder = root()
+         val space = withContext(Dispatchers.IO) { folder.mkdirs(); folder.usableSpace }
+-        if (!TimeshiftRules.canStart(space)) {
++        if (!TimeshiftRules.canStart(space, lean)) {
+             android.util.Log.i(TAG, "not buffering: ${space / (1024 * 1024)} MB free")
+             return null
+         }
+-        val token = UUID.randomUUID().toString().replace("-", "")
++        val token = newToken()
+         val session = TimeshiftSession(token, channelKey, File(folder, token), clock)
+         val buffer = Buffer(session, target, windowMs)
+         val result = kotlinx.coroutines.CompletableDeferred<TimeshiftDownloader.Result>()
+@@ -156,6 +183,87 @@ class TimeshiftManager(
+         return null
+     }
+ 
++    /**
++     * tcTV: start downloading [channelKey] next to the watched buffer, for a zap to it to open at once.
++     * Only beside a buffer that is downloading (that is the one being watched); replaces any other
++     * preload. Returns false when it cannot start (nothing watched, already held, too little space).
++     */
++    suspend fun preload(channelKey: String, target: TimeshiftDownloader.Target, windowMinutes: Int, lean: Boolean = false): Boolean {
++        synchronized(lock) {
++            val watched = active ?: return false
++            if (watched.download == null || watched.session.channelKey == channelKey) return false
++            val held = warm
++            if (held != null && held.session.channelKey == channelKey && held.download != null) return true
++            held?.let { warm = null; closeBuffer(it) }
++        }
++        val folder = root()
++        val space = withContext(Dispatchers.IO) { folder.mkdirs(); folder.usableSpace }
++        if (!TimeshiftRules.canStart(space, lean)) return false
++        val token = newToken()
++        val session = TimeshiftSession(token, channelKey, File(folder, token), clock)
++        val buffer = Buffer(session, target, windowMinutes * 60_000L)
++        synchronized(lock) {
++            // The watched channel changed or stopped while the folder was checked: not wanted any more.
++            if (active?.download == null || warm != null) {
++                scope.launch { session.close() }
++                return false
++            }
++            warm = buffer
++            startDownloadLocked(buffer)
++            guardLocked(buffer)
++        }
++        TimeshiftServer.register(session)
++        session.onReadersChanged = { onReadersChanged(buffer) }
++        return true
++    }
++
++    /**
++     * tcTV: while [preloaded] downloads, the watched copy must keep receiving. A provider that allows one
++     * stream answers the second connection by dropping one of them; the preload goes at once, so the
++     * channel on screen gets its connection back, and the playlist is reported in [preloadConflict].
++     */
++    private fun guardLocked(preloaded: Buffer) {
++        guardJob?.cancel()
++        guardJob = scope.launch {
++            var seen = -1L
++            var movedAt = clock()
++            var own = -1L
++            var ownMovedAt = clock()
++            while (isActive) {
++                delay(500)
++                val watched = synchronized(lock) {
++                    if (warm !== preloaded || preloaded.download == null) null else active
++                } ?: return@launch
++                val now = clock()
++                val bytes = watched.session.bytesSaved
++                if (bytes != seen) { seen = bytes; movedAt = now }
++                val mine = preloaded.session.bytesSaved
++                if (mine != own) { own = mine; ownMovedAt = now }
++                if (now - movedAt >= PRELOAD_STALL_MS) {
++                    android.util.Log.i(TAG, "preload: watched copy stalled — preload stopped")
++                    dropPreload()
++                    _preloadConflict.tryEmit(preloaded.target.sourceId)
++                    return@launch
++                }
++                // The preload itself went quiet (a dead channel, or the provider dropped it instead): a zap
++                // to it would only wait on it, so it goes; the playlist is not blamed for one channel.
++                if (now - ownMovedAt >= PRELOAD_IDLE_MS) {
++                    dropPreload()
++                    return@launch
++                }
++            }
++        }
++    }
++
++    /** tcTV: a preload is downloading. */
++    fun hasPreload(): Boolean = synchronized(lock) { warm?.download != null }
++
++    /** tcTV: the preloaded channel is not wanted any more. */
++    fun dropPreload() {
++        val held = synchronized(lock) { warm.also { warm = null } } ?: return
++        closeBuffer(held)
++    }
++
+     /** The user is watching [channelKey] without a buffer (a catch-up channel, or buffering refused). */
+     fun watching(channelKey: String?) = synchronized(lock) {
+         watchingKey = channelKey
+@@ -175,13 +283,14 @@ class TimeshiftManager(
+      * that is the Multiview/recording budget, which fullscreen playback never spends from.
+      */
+     fun isSaving(sourceId: Long): Boolean = synchronized(lock) {
+-        active?.let { it.download != null && it.target.sourceId == sourceId } == true
++        active?.let { it.download != null && it.target.sourceId == sourceId } == true ||
++            warm?.let { it.download != null && it.target.sourceId == sourceId } == true
+     }
+ 
+     /** Everything stops and is deleted — timeshift was switched off. */
+     fun closeAll() {
+         val all = synchronized(lock) {
+-            listOfNotNull(active, parked).also { active = null; parked = null }
++            listOfNotNull(active, parked, warm).also { active = null; parked = null; warm = null }
+         }
+         all.forEach { closeBuffer(it) }
+     }
+@@ -221,7 +330,11 @@ class TimeshiftManager(
+     }
+ 
+     private fun parkLocked(buffer: Buffer, leftAtWallMs: Long?) {
+-        if (active === buffer) active = null
++        if (active === buffer) {
++            active = null
++            // Nobody is watching beside it any more: the preloaded channel lets go of its connection too.
++            warm?.let { w -> warm = null; scope.launch { closeBuffer(w) } }
++        }
+         buffer.download?.cancel()
+         buffer.download = null
+         buffer.idleJob?.cancel()
+@@ -291,10 +404,13 @@ class TimeshiftManager(
+         }
+     }
+ 
++    private fun newToken(): String = UUID.randomUUID().toString().replace("-", "")
++
+     private fun closeBuffer(buffer: Buffer) {
+         synchronized(lock) {
+             if (active === buffer) active = null
+             if (parked === buffer) parked = null
++            if (warm === buffer) warm = null
+             buffer.download?.cancel()
+             buffer.download = null
+             buffer.idleJob?.cancel()
+@@ -309,5 +425,12 @@ class TimeshiftManager(
+         /** No player reading this long = nobody is watching; a handover between engines takes ≈1 s. */
+         const val IDLE_PARK_MS = 4_000L
+         const val FIRST_PIECE_SLICE_MS = 250L
++        /**
++         * tcTV: the watched copy receiving nothing this long beside a preload is a provider conflict. Not
++         * shorter: Dispatcharr pauses its other clients for a second or two while it opens a channel.
++         */
++        const val PRELOAD_STALL_MS = 6_000L
++        /** tcTV: a preload that has received nothing this long (from its start, or since its last data). */
++        const val PRELOAD_IDLE_MS = 15_000L
+     }
+ }
+diff --git a/core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftRules.kt b/core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftRules.kt
+index 5d4d33b7..db0e0aa1 100644
+--- a/core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftRules.kt
++++ b/core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftRules.kt
+@@ -25,6 +25,16 @@ object TimeshiftRules {
+     /** Enough room to start a buffer on this device. */
+     fun canStart(usableBytes: Long): Boolean = usableBytes >= FREE_FLOOR_BYTES + START_MARGIN_BYTES
+ 
++    /**
++     * tcTV: a copy kept only so a zap opens at once needs seconds, not minutes. Below [FREE_FLOOR_BYTES]
++     * it holds just its [KEEP_NEWEST] pieces, which is all a zap uses; this much free keeps it clear of a
++     * nearly full box.
++     */
++    const val LEAN_START_BYTES = 256L * 1024 * 1024
++
++    fun canStart(usableBytes: Long, lean: Boolean): Boolean =
++        if (lean) usableBytes >= LEAN_START_BYTES else canStart(usableBytes)
++
+     /**
+      * How many of the oldest pieces to delete now.
+      *
+diff --git a/core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftSession.kt b/core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftSession.kt
+index 7dc37f79..b5bbc2b7 100644
+--- a/core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftSession.kt
++++ b/core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftSession.kt
+@@ -127,8 +127,13 @@ class TimeshiftSession(
+     fun write(bytes: ByteArray, offset: Int, length: Int) {
+         val stream = synchronized(lock) { out } ?: return
+         stream.write(bytes, offset, length)
++        bytesSaved += length
+     }
+ 
++    /** tcTV: everything written so far — whether the download is still receiving, for the preload guard. */
++    @Volatile var bytesSaved: Long = 0L
++        private set
++
+     /** Make what has been written visible to readers. Called after every network read. */
+     fun flush() {
+         synchronized(lock) {
+diff --git a/player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt b/player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt
+index d5be76fb..d8707a74 100644
+--- a/player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt
++++ b/player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt
+@@ -78,6 +78,10 @@ class LiveTuneController(
+         val timeshift: TimeshiftManager? get() = null
+         /** Settings → the window in minutes while local timeshift is on; null while it is off. */
+         suspend fun timeshiftWindowMinutes(): Int? = null
++        /** tcTV: the window of a preloaded channel's copy, in minutes, while preloading is on; else null. */
++        suspend fun preloadWindowMinutes(): Int? = null
++        /** tcTV: [sourceId] dropped the channel on screen when a preload connected — remember it. */
++        fun onPreloadBlocked(sourceId: Long) {}
+         /** Settings → what coming back to a kept copy does ("Continue where you left off?"). */
+         suspend fun timeshiftResumeMode(): SettingsRepository.ResumeMode = SettingsRepository.ResumeMode.ASK
+         /** Settings → Maximum video quality, for the variant a buffer saves; null for none. */
+@@ -127,6 +131,9 @@ class LiveTuneController(
+             scope.launch {
+                 manager.gaveUp.collect { (token, why) -> if (ts?.token == token) onTimeshiftLost(why) }
+             }
++            scope.launch {
++                manager.preloadConflict.collect { sourceId -> blockPreload(sourceId) }
++            }
+         }
+     }
+ 
+@@ -528,7 +535,9 @@ class LiveTuneController(
+         // The channel being left, parked by the manager with what was on screen — see [TimeshiftManager.open].
+         val leaving = ts?.takeIf { it.channelKey != key }
+         val leavingWallMs = leaving?.let { timeshiftWatchingWallMs() }
+-        val window = if (channel.catchup || channel.drmConfig != null) null else host.timeshiftWindowMinutes()
++        val userWindow = host.timeshiftWindowMinutes()
++        val window = if (channel.catchup || channel.drmConfig != null) null
++            else userWindow ?: host.preloadWindowMinutes()
+         if (window == null) {
+             if (leaving != null) parkTimeshift()
+             manager.watching(key)
+@@ -537,10 +546,44 @@ class LiveTuneController(
+         }
+         if (engines.exoUrl != null && !TimeshiftServer.isLocal(engines.exoUrl)) stopExoEngine()
+         if (engines.mpvHasStream) engines.mpvStopAndAwaitRelease()
++        val target = timeshiftTarget(channel, source, resolved)
++        val opened = manager.open(key, target, window, TIMESHIFT_FIRST_PIECE_MS, leavingWallMs, lean = userWindow == null)
++        if (opened == null) {
++            engineLog("timeshift: '${channel.name}' cannot be saved — playing it directly")
++            clearTimeshift()
++            return false
++        }
++        ts = opened.session
++        val resumeAt = opened.resumeAtWallMs
++        val mode = when {
++            resumeAt == null -> SettingsRepository.ResumeMode.ASK
++            // tcTV: a copy kept only for preloading (timeshift itself off) never offers a resume.
++            userWindow == null -> SettingsRepository.ResumeMode.NEVER
++            else -> host.timeshiftResumeMode()
++        }
++        // AUTO opens the copy where the user was; NEVER plays it from the live edge. Neither asks.
++        tsFromIndex = if (mode == SettingsRepository.ResumeMode.AUTO && resumeAt != null) opened.session.pieceAt(resumeAt) else null
++        if (opened.preloaded && tsFromIndex == null) {
++            // tcTV: a preloaded copy already holds seconds of the channel. Opening a few behind its edge
++            // fills the player's start buffer at once instead of waiting for the provider in real time.
++            tsFromIndex = opened.session.playableEdgeWallMs()?.let { opened.session.pieceAt(it - PRELOAD_LEAD_MS) }
++            engineLog("'${channel.name}' was preloaded — playing its copy at once")
++        }
++        tsWindowSec = window * 60
++        // The copy is plain TS or fragmented MP4 on loopback: no container hint, no fallback address,
++        // no licence, and the provider's headers stay with the downloader.
++        tsRequest = request(channel, source).copy(httpHeaders = null, drmConfig = null, manifestType = null, directSource = null)
++        publishTimeshift(resumeAtWallMs = resumeAt.takeIf { mode == SettingsRepository.ResumeMode.ASK })
++        engineLog("timeshift: '${channel.name}' plays from its saved copy")
++        return true
++    }
++
++    /** Where a saved copy of [channel] downloads from: the tune's own [resolved] link first for Stalker. */
++    private suspend fun timeshiftTarget(channel: ChannelEntity, source: SourceEntity?, resolved: String?): TimeshiftDownloader.Target {
+         val stalker = host.needsResolve(source)
+         var minted = resolved
+         val headers = StreamHeaders.decode(SourceOverrides.headersWithReferer(channel.httpHeaders, source))
+-        val target = TimeshiftDownloader.Target(
++        return TimeshiftDownloader.Target(
+             url = {
+                 val first = minted
+                 when {
+@@ -559,24 +602,61 @@ class LiveTuneController(
+             maxVideoHeight = host.maxVideoHeight(),
+             sourceId = channel.sourceId,
+         )
+-        val opened = manager.open(key, target, window, TIMESHIFT_FIRST_PIECE_MS, leavingWallMs)
+-        if (opened == null) {
+-            engineLog("timeshift: '${channel.name}' cannot be saved — playing it directly")
+-            clearTimeshift()
+-            return false
++    }
++
++    private var preloadJob: Job? = null
++
++    /** tcTV: playlists that dropped the watched stream when a preload connected (see [TimeshiftManager.preloadConflict]). */
++    private val preloadBlocked = mutableSetOf<Long>()
++
++    /**
++     * tcTV: start saving [channel] beside the one on screen, so zapping to it plays at once from its copy.
++     * Only while the channel on screen plays from its own copy, and never where a second connection could
++     * cost the first: a one-connection playlist, a Stalker portal (single-use links), a channel that cannot
++     * be saved (catch-up, DRM).
++     */
++    fun preload(channel: ChannelEntity) {
++        preloadJob?.cancel()
++        preloadJob = scope.launch {
++            val manager = host.timeshift ?: return@launch
++            val window = host.preloadWindowMinutes() ?: return@launch
++            val playing = current ?: return@launch
++            if (ts == null || hidden || channel.id == playing.id) return@launch
++            if (channel.catchup || channel.drmConfig != null) return@launch
++            if (channel.sourceId in preloadBlocked) return@launch
++            val source = host.sourceOf(channel.sourceId)
++            val max = source?.takeIf { !it.ignoreConnectionLimit }?.maxConnections ?: 0
++            if (max == 1 || host.needsResolve(source) || singleSessionPanel(channel, source)) return@launch
++            if (host.downloadHoldsOnlyStream(channel.sourceId)) return@launch
++            val lean = host.timeshiftWindowMinutes() == null
++            if (manager.preload(timeshiftKey(channel), timeshiftTarget(channel, source, null), window, lean)) {
++                engineLog("preloading '${channel.name}' for the next zap")
++            }
+         }
+-        ts = opened.session
+-        val resumeAt = opened.resumeAtWallMs
+-        val mode = if (resumeAt == null) SettingsRepository.ResumeMode.ASK else host.timeshiftResumeMode()
+-        // AUTO opens the copy where the user was; NEVER plays it from the live edge. Neither asks.
+-        tsFromIndex = if (mode == SettingsRepository.ResumeMode.AUTO && resumeAt != null) opened.session.pieceAt(resumeAt) else null
+-        tsWindowSec = window * 60
+-        // The copy is plain TS or fragmented MP4 on loopback: no container hint, no fallback address,
+-        // no licence, and the provider's headers stay with the downloader.
+-        tsRequest = request(channel, source).copy(httpHeaders = null, drmConfig = null, manifestType = null, directSource = null)
+-        publishTimeshift(resumeAtWallMs = resumeAt.takeIf { mode == SettingsRepository.ResumeMode.ASK })
+-        engineLog("timeshift: '${channel.name}' plays from its saved copy")
+-        return true
++    }
++
++    /** tcTV: this playlist cannot take a second stream; stop asking it for one this session. */
++    private fun blockPreload(sourceId: Long) {
++        if (!preloadBlocked.add(sourceId)) return
++        host.onPreloadBlocked(sourceId)
++        engineLog("preload: playlist $sourceId dropped the channel on screen — no more preloading from it")
++    }
++
++    /**
++     * tcTV: the channel on screen stalled while a preload was downloading. Behind Dispatcharr a provider
++     * that allows one stream shows up only like this (Dispatcharr reconnects, so the copy keeps receiving):
++     * the preload goes, and its playlist is not asked for a second stream again this session.
++     */
++    private fun onWatchedStall(channel: ChannelEntity) {
++        if (host.timeshift?.hasPreload() != true) return
++        dropPreload()
++        blockPreload(channel.sourceId)
++    }
++
++    /** tcTV: the preloaded channel is not wanted any more (preloading switched off). */
++    fun dropPreload() {
++        preloadJob?.cancel()
++        host.timeshift?.dropPreload()
+     }
+ 
+     /** The user left the channel: stop saving it, but keep it for a return. */
+@@ -824,7 +904,10 @@ class LiveTuneController(
+                 onOpened = ::standDownAlarm,
+                 // A provider back-off is a wait OwnTV agreed to; it is not charged to the budget.
+                 postponeDeadline = { ladder.postponeDeadline(it) },
+-                log = ::engineLog,
++                log = { line ->
++                    engineLog(line)
++                    if (line.contains(STALL_MARK)) onWatchedStall(channel)
++                },
+             )
+         }
+     }
+@@ -1089,6 +1172,9 @@ class LiveTuneController(
+         private val backToLiveEdge: () -> Unit = {},
+         /** Core's `DownloadWatchGuard.holdsOnlyStream`; see [Host.downloadHoldsOnlyStream]. */
+         private val downloadHolds: (Long) -> Boolean = { false },
++        /** tcTV: Settings → Preload the next channel. */
++        private val preloadOn: suspend () -> Boolean = { false },
++        private val preloadBlocked: (Long) -> Unit = {},
+     ) : Host {
+         override suspend fun sourceOf(sourceId: Long): SourceEntity? =
+             sourceLookup?.invoke(sourceId) ?: sourceDao.getById(sourceId)
+@@ -1145,6 +1231,10 @@ class LiveTuneController(
+         override suspend fun timeshiftWindowMinutes(): Int? =
+             if (settings.timeshiftEnabled.first()) settings.timeshiftWindowMinutes.first() else null
+ 
++        override suspend fun preloadWindowMinutes(): Int? = if (preloadOn()) PRELOAD_WINDOW_MIN else null
++
++        override fun onPreloadBlocked(sourceId: Long) = preloadBlocked(sourceId)
++
+         override suspend fun timeshiftResumeMode(): SettingsRepository.ResumeMode = settings.timeshiftResumeMode.first()
+ 
+         override suspend fun maxVideoHeight(): Int? =
+@@ -1158,6 +1248,9 @@ class LiveTuneController(
+         /** Tag for the engine decisions, so a support log can be filtered to just them. */
+         const val ENGINE_TAG = "LiveEngine"
+ 
++        /** tcTV: a preloaded copy keeps this much (and so does a watched one when timeshift itself is off). */
++        const val PRELOAD_WINDOW_MIN = 1
++
+         /**
+          * How long mpv gets to produce a picture before the ladder moves on. Looser than ExoPlayer's:
+          * mpv walks its own internal retry and format ladder first.
+@@ -1172,5 +1265,11 @@ class LiveTuneController(
+ 
+         /** Behind the copy's edge by more than this is not live any more (the rewind counter's own slack). */
+         const val LIVE_SLACK_MS = 8_000L
++
++        /** tcTV: how far behind a preloaded copy's edge a zap opens it — at least the player's start buffer. */
++        const val PRELOAD_LEAD_MS = 4_000L
++
++        /** tcTV: how [LiveExoWatchdog] words a stall after the first frame — the only place it is reported. */
++        private const val STALL_MARK = "stopped playing (state="
+     }
+ }
+diff --git a/tools/i18n/safe_literals.txt b/tools/i18n/safe_literals.txt
+--- a/tools/i18n/safe_literals.txt
++++ b/tools/i18n/safe_literals.txt
+@@ -5762,6 +5762,7 @@
+ 1	log	core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftManager.kt	no data in ${firstPieceTimeoutMs}ms
+ 1	log	core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftManager.kt	not buffering: $why
+ 1	log	core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftManager.kt	not buffering: ${space / (1024 * 1024)} MB free
++1	log	core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftManager.kt	preload: watched copy stalled — preload stopped
+ 1	technical	core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftRules.kt	ENETUNREACH
+ 1	regex	core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftRules.kt	\\b(407|458|460)\\b
+ 1	url	core/src/main/java/tv/own/owntv/core/timeshift/TimeshiftServer.kt	127.0.0.1
+@@ -6642,6 +6643,7 @@
+ 1	technical	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	${channel.sourceId}:${channel.id}
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	'${channel.name}' falling back to $label ($reason)
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	'${channel.name}' opened on mpv
++1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	'${channel.name}' was preloaded — playing its copy at once
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	'${channel.name}' — giving up: $detail
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	'${channel.name}' — its ExoPlayer preview had already failed; trying the next engine
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	'${channel.name}' — its saved copy lost the connection ($why); opening it again
+@@ -6662,9 +6664,12 @@
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	mpv lost it after playing: $failure
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	mpv never opened it (${MPV_OPEN_TIMEOUT_MS / 1000}s, no picture and no error)
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	no picture within ${armedBudgetMs / 1000}s of tuning
++1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	preload: playlist $sourceId dropped the channel on screen — no more preloading from it
++1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	preloading '${channel.name}' for the next zap
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	stalker reconnect re-resolve failed '${channel.name}'
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	stalker resolve failed
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	starting mpv for '${channel.name}' — reason=$reason
++1	technical	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	stopped playing (state=
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	the ExoPlayer preview had already failed
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	timeshift: '${channel.name}' cannot be saved — playing it directly
+ 1	log	player-core/src/main/java/tv/own/owntv/player/LiveTuneController.kt	timeshift: '${channel.name}' plays from its saved copy

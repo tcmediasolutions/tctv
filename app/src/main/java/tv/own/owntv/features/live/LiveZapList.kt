@@ -202,6 +202,14 @@ class LiveZapList(
      *     bounded rebuild has published) — step through the anchor saved at tune time instead, so CH±
      *     is responsive rather than dead. The anchor moves with the user, so a held key still chains.
      */
+    /** tcTV: where [next] would land from the playing channel, without moving anything (for preloading). */
+    fun peek(delta: Int): ChannelEntity? {
+        val currentId = playingChannelId() ?: return null
+        val i = list.indexOfFirst { it.id == currentId }
+        if (i < 0) return null
+        return wrappedZapIndex(i, delta, list.size)?.let { list[it] }
+    }
+
     fun next(delta: Int): ChannelEntity? {
         val currentId = playingChannelId()
         val i = if (currentId != null) list.indexOfFirst { it.id == currentId } else -1

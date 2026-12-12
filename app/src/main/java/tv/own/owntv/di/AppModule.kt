@@ -63,6 +63,7 @@ val appModule = module {
     // instance, so the grid, the Live rows and the preview pane share its cache instead of each
     // asking the provider the same question.
     singleOf(::LiveEpgReader)
+    single { tv.own.owntv.features.homeassistant.NowPlayingWebhook(tv.own.owntv.BuildConfig.HA_WEBHOOK_URL) }
     singleOf(::GuideReader)
     singleOf(::SearchReader)
     singleOf(::HomeFeedReader)

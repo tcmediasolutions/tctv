@@ -89,6 +89,18 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         tv.own.owntv.core.i18n.AppLocale.applyGlobally(tag)
     }
 
+    private var uiServicesStarted = false
+    private fun startUiServices() {
+        if (uiServicesStarted) return; uiServicesStarted = true
+        appScope.launch {
+            kotlinx.coroutines.delay(SPORTS_START_DELAY_MS)
+            runCatching { GlobalContext.get().get<tv.own.owntv.core.sports.SportsRepository>().appStarted() }
+        }
+        runCatching { GlobalContext.get().get<tv.own.owntv.core.sync.work.LocalAutoSyncStarter>().start(periodic = false) }
+        // Watch Together (lead / follow / off, set over adb): keeps boxes on the same stream, in step.
+        runCatching { tv.own.owntv.features.watchtogether.WatchTogether.start(this, appScope) }
+    }
+
     override fun onCreate() {
         Perf.begin() // zero-point for the OwnTVPerf startup timeline (adb logcat -s OwnTVPerf)
         super.onCreate()
@@ -100,6 +112,9 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         if (tv.own.owntv.core.brand.AppIconSwitcher.isRestartProcess(this)) return
         // The auto-start wake listener's process stays this bare (see AutoStart.isAutoStartProcess).
         if (tv.own.owntv.features.autostart.AutoStart.isAutoStartProcess(this)) return
+        // The black box is for chasing a problem, not for every start: diagnostic builds, or switched on with
+        // adb shell touch /sdcard/Android/data/tv.own.owntv/files/diag/on — and it starts off the main thread.
+        if (BuildConfig.DIAGNOSTIC_BUILD || Diagnostics.switchedOn(this)) Thread { Diagnostics.install(this) }.start()
         // Core has its own BuildConfig, which carries none of this: a library gets no version at all,
         // and the edge key and the maintainer switch are the app's build inputs. Hand them over before
         // the first reader — CrashRecorder, two lines down (see CoreBuildInfo).
@@ -113,7 +128,7 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         // this value, so the line changes nothing today — it is here so the television names its own
         // repository instead of relying on core to guess it, the same as the phone app does. A
         // default that happens to be right for one app is a trap for every other one.
-        tv.own.owntv.core.CoreBuildInfo.releaseRepo = "ahXN00/OwnTV"
+        tv.own.owntv.core.CoreBuildInfo.releaseRepo = "tctv-private/no-public-releases"
         // Fixed for this process before any player exists: the setting applies only after a restart.
         tv.own.owntv.core.player.FfmpegAudioSetting.load(this)
         // First thing after the context exists: a crash from here on leaves a trace on disk that the
@@ -154,13 +169,17 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         }
         // Sports: core decides from Auto rebuild whether the stored board is due ("on every app start",
         // or older than the chosen hours). It reads one small file and touches no database.
-        appScope.launch {
-            kotlinx.coroutines.delay(SPORTS_START_DELAY_MS)
-            runCatching { GlobalContext.get().get<tv.own.owntv.core.sports.SportsRepository>().appStarted() }
-        }
+        // Sports, auto-sync and Watch Together start with the first screen, not with the process: TC Launcher's feed
+        // query also starts this process, and it needs none of them.
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) { startUiServices(); unregisterActivityLifecycleCallbacks(this) }
+            override fun onActivityStarted(a: android.app.Activity) {}; override fun onActivityResumed(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) {}; override fun onActivityStopped(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}; override fun onActivityDestroyed(a: android.app.Activity) {}
+        })
         // Local auto-sync: the paired-only listener and the moments a pass is tried (OwnTV to the
         // front or the back, the network back). Core owns what that means; no hourly check on a TV.
-        runCatching { GlobalContext.get().get<tv.own.owntv.core.sync.work.LocalAutoSyncStarter>().start(periodic = false) }
+        // (moved to startUiServices)
         // NOTE: cold start does ZERO heavy DB work. Index + ANALYZE maintenance is piggy-backed onto the
         // operation that actually changes the data — ImportFinalizer.finalize() for normal re-syncs, the
         // deferred content-index worker after a fresh import, the EpgRepository refresh after every EPG

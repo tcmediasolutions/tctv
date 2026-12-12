@@ -53,7 +53,7 @@ internal fun TimeWheel(
         onClick = { editing = !editing },
         radius = 16.mpx,
         focusStyle = tv.own.owntv.ui.stage.StageFocus.FX,
-        idle = if (editing) Modifier.background(a.accent.copy(alpha = 0.18f), RoundedCornerShape(16.mpx)) else Modifier.background(StageColors.Ink.copy(alpha = 0.06f), RoundedCornerShape(16.mpx)),
+        idle = if (editing) Modifier.background(a.accent.copy(alpha = 0.18f), tv.own.owntv.ui.theme.stageRounded(16.mpx)) else Modifier.background(StageColors.Ink.copy(alpha = 0.06f), tv.own.owntv.ui.theme.stageRounded(16.mpx)),
         modifier = modifier
             .height(120.mpx)
             .onFocusChanged { if (!it.isFocused) editing = false }

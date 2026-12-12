@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">tcTV</string>
+    <color name="tctv_bg">#07111C</color>
+    <string name="tctv_match_launcher">Match tcLauncher</string>
+    <string name="tctv_match_launcher_description">Use the home screen\'s colour, focus ring and wallpaper photo here too. Turn off to choose tcTV\'s own below.</string>
+    <string name="tctv_on">On</string>
+    <string name="tctv_live">LIVE</string>
+    <string name="tctv_epg_next">Next at %1$s · %2$s</string>
+    <string name="tctv_epg_no_listings">No guide listings for this channel · press OK to watch</string>
+    <string name="tctv_off">Off</string>
+    <string name="common_nav_movies">Movies &amp; Shows</string>
+    <string name="tctv_nuvio_missing">NuvioTV is not installed on this TV</string>
+    <string name="tctv_shows_title">Movies &amp; Shows</string>
+    <string name="tctv_shows_hint">Press OK on a title to open it in Nuvio</string>
+    <string name="tctv_shows_loading">Loading…</string>
+    <string name="tctv_shows_error">Could not reach the catalog. Check the internet connection.</string>
+    <string name="tctv_shows_popular_movies">Popular movies</string>
+    <string name="tctv_shows_popular_series">Popular series</string>
+    <string name="tctv_shows_top_movies">Top rated movies</string>
+    <string name="tctv_shows_top_series">Top rated series</string>
+    <string name="tctv_shows_continue">Continue watching</string>
+    <string name="tctv_shows_results">Search results</string>
+    <string name="tctv_shows_no_results">No titles found</string>
+    <string name="tctv_tap_mode_title">Tapping a live game</string>
+    <string name="tctv_tap_mode_description">Finds the channels showing the game. Preview first checks the stream in the preview box; Full screen starts it once the stream is playing. Streams that will not play are skipped.</string>
+    <string name="tctv_tap_mode_off">Open match page only</string>
+    <string name="tctv_tap_mode_preview">Preview first</string>
+    <string name="tctv_tap_mode_full">Full screen when playing</string>
+    <plurals name="tctv_sports_skipped">
+        <item quantity="one">Skipped %d stream that would not play</item>
+        <item quantity="other">Skipped %d streams that would not play</item>
+    </plurals>
+</resources>

@@ -134,7 +134,7 @@ internal fun StageCompanionStatus(state: tv.own.owntv.core.companion.CompanionSe
                     bitmap = qr.asImageBitmap(),
                     contentDescription = stringResource(R.string.common_qr_code_companion_url),
                     // White backing like the backup screens — a QR on a dark/glass panel may not scan.
-                    modifier = Modifier.size(200.mpx).clip(RoundedCornerShape(16.mpx)).background(Color.White).padding(12.mpx),
+                    modifier = Modifier.size(200.mpx).clip(tv.own.owntv.ui.theme.stageRounded(16.mpx)).background(Color.White).padding(12.mpx),
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 )
             }

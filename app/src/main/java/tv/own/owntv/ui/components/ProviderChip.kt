@@ -35,7 +35,7 @@ fun ProviderChip(
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .widthIn(max = maxWidth)
-            .clip(RoundedCornerShape(7.dp))
+            .clip(tv.own.owntv.ui.theme.stageRounded(7.dp))
             .background(tv.own.owntv.ui.theme.StageColors.Ink.copy(alpha = 0.08f))
             .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 2.dp else 3.dp)
             .semantics { contentDescription = description },

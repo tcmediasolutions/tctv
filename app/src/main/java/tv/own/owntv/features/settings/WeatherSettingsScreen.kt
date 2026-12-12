@@ -134,7 +134,7 @@ fun WeatherSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 desc = stringResource(part.lineRes),
                 value = SettingValue.Custom {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.mpx), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(30.mpx).background(swatch, RoundedCornerShape(9.mpx)))
+                        Box(Modifier.size(30.mpx).background(swatch, tv.own.owntv.ui.theme.stageRounded(9.mpx)))
                         Text(label, style = stageText(18, 700), color = stageAccent.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         OwnTVIcon(OwnTVIcon.CHEVRON, StageColors.Muted, Modifier.size(20.mpx))
                     }
@@ -194,7 +194,7 @@ private fun ClockPreview(colors: ClockColors) {
         Modifier
             .padding(top = 20.mpx)
             .fillMaxWidth()
-            .background(StageColors.Ink.copy(alpha = 0.04f), RoundedCornerShape(18.mpx))
+            .background(StageColors.Ink.copy(alpha = 0.04f), tv.own.owntv.ui.theme.stageRounded(18.mpx))
             .padding(20.mpx),
         contentAlignment = Alignment.CenterEnd,
     ) { StageClock(weather, fahrenheit, colors) }

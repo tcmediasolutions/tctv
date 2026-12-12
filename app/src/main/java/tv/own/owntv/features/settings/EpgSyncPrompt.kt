@@ -96,7 +96,7 @@ fun EpgSyncDialog(
             OwnTVSpinner(sizeDp = 36)
             Spacer(Modifier.width(20.mpx))
             Text(
-                if (state.count > 0) formatCount(state.count) else stringResource(R.string.settings_connecting),
+                if (state.count > 0) androidx.compose.ui.res.pluralStringResource(R.plurals.tctv_guide_programs, state.count, formatCount(state.count)) else stringResource(R.string.settings_connecting),
                 style = tv.own.owntv.ui.theme.stageText(36, 800), color = tv.own.owntv.ui.theme.stageAccent.accent,
             )
         }

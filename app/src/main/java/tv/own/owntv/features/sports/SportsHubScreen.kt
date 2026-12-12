@@ -132,7 +132,8 @@ fun SportsHubScreen(
     // The tab under focus in the header, for the key hints.
     var tabFocused by remember { mutableStateOf<SportsTab?>(null) }
 
-    val filter = remember(config, chips, leagues) { ChipFilter(config, chips, leagues) }
+    val top by TopTeams.ids.collectAsStateWithLifecycle()
+    val filter = remember(config, chips, leagues, top) { ChipFilter(config, chips, leagues, top) }
     fun Match.isMine() = filter.isMine(this)
     fun Match.passes() = filter.passes(this)
     // ESPN's tennis and golf feeds list a whole tournament; "today" is what is live or starts today.
@@ -309,7 +310,7 @@ private fun SportsTabs(tab: SportsTab, onTab: (SportsTab) -> Unit, tabFocus: Foc
             .focusProperties { onEnter = { runCatching { tabFocus.requestFocus() } } }
             .onFocusChanged { if (!it.hasFocus) onTabFocus(null) }
             .focusGroup()
-            .background(StageColors.ControlFill, RoundedCornerShape(16.mpx))
+            .background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(16.mpx))
             .padding(4.mpx),
         horizontalArrangement = Arrangement.spacedBy(2.mpx),
     ) {
@@ -321,7 +322,7 @@ private fun SportsTabs(tab: SportsTab, onTab: (SportsTab) -> Unit, tabFocus: Foc
                 modifier = Modifier.height(42.mpx)
                     .then(if (on) Modifier.focusRequester(tabFocus) else Modifier)
                     .onFocusChanged { if (it.isFocused) onTabFocus(t) },
-                idle = if (on) Modifier.background(segmentOn, RoundedCornerShape(12.mpx)) else Modifier,
+                idle = if (on) Modifier.background(segmentOn, tv.own.owntv.ui.theme.stageRounded(12.mpx)) else Modifier,
             ) { focused ->
                 val color = when {
                     focused -> a.onAccent
@@ -388,13 +389,32 @@ internal fun SportsChipRows(
     fun toggle(c: HubChip) = vm.setChips(if (c in chips) chips - c else chips + c, leagues)
     fun toggleLeague(k: String) = vm.setChips(chips, if (k in activeLeagues) activeLeagues - k else activeLeagues + k)
     val shownSports = if (showAllSports) followedSports else followedSports.take(SPORT_CHIPS)
+    // tcTV: "Pick your teams" — from the + Teams chip, and once by itself the first time Sports opens with no team followed.
+    var picker by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences(TEAM_PICKER_PREFS, 0)
+        if (!prefs.getBoolean(TEAM_PICKER_OFFERED, false) && !vm.hasTeams()) {
+            prefs.edit().putBoolean(TEAM_PICKER_OFFERED, true).apply()
+            picker = true
+        }
+    }
+    if (picker) SportsTeamPicker(onDone = { picker = false })
+    // tcTV: the Top 25 / top seeds lists (Settings › Sports), looked up for the followed leagues while an option is on.
+    remember { TopTeams.init(context) }
+    val top25 by TopTeams.top25.collectAsStateWithLifecycle()
+    val seeds by TopTeams.seeds.collectAsStateWithLifecycle()
+    val followedKeys = remember(config) { config.followedLeagues() }
+    androidx.compose.runtime.LaunchedEffect(followedKeys, top25, seeds) { if (top25 || seeds) vm.refreshTopTeams(config) }
     LazyRow(
         Modifier.padding(top = 24.mpx).focusRestorer().focusProperties { up = tabFocus }.focusGroup(),
         contentPadding = PaddingValues(start = contentStart, end = 64.mpx),
         horizontalArrangement = Arrangement.spacedBy(12.mpx),
     ) {
         item { SportsChip(stringResource(R.string.content_epg_all), chips.isEmpty(), Modifier.focusRequester(chipFocus)) { vm.setChips(emptySet(), emptySet()) } }
-        item { SportsChip(stringResource(R.string.sports_my_teams), HubChip.MyTeams in chips, icon = OwnTVIcon.STAR) { toggle(HubChip.MyTeams) } }
+        // My teams with nothing followed opens the team picker instead of an empty board.
+        item { SportsChip(stringResource(R.string.sports_my_teams), HubChip.MyTeams in chips, icon = OwnTVIcon.STAR) { if (config.teams.isEmpty()) picker = true else toggle(HubChip.MyTeams) } }
+        item { SportsChip(stringResource(R.string.tctv_teams_add), false, icon = OwnTVIcon.ADD) { picker = true } }
         items(shownSports, key = { it.name }) { s ->
             SportsChip("${sportEmoji(s)} ${sportLabel(s)}", HubChip.One(s) in chips) { toggle(HubChip.One(s)) }
         }
@@ -484,9 +504,9 @@ internal fun SportsChip(
         radius = r,
         modifier = modifier.height(51.mpx),
         idle = if (on) {
-            Modifier.background(a.accent.copy(alpha = 0.22f), RoundedCornerShape(r))
+            Modifier.background(a.accent.copy(alpha = 0.22f), tv.own.owntv.ui.theme.stageRounded(r))
                 .drawBehind { drawInnerRing(a.accent.copy(alpha = 0.7f), 1.5f * 1.mpx.toPx(), r.toPx()) }
-        } else Modifier.background(StageColors.ControlFill, RoundedCornerShape(r)),
+        } else Modifier.background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(r)),
     ) { focused ->
         val color = when {
             focused -> a.onAccent
@@ -539,7 +559,7 @@ internal fun MatchCard(
                 playKey
             },
         idle = Modifier
-            .background(StageColors.Ink.copy(alpha = 0.045f), RoundedCornerShape(r))
+            .background(StageColors.Ink.copy(alpha = 0.045f), tv.own.owntv.ui.theme.stageRounded(r))
             .drawBehind { drawInnerRing(Color.White.copy(alpha = 0.05f), 1.mpx.toPx(), r.toPx()) },
     ) { _ ->
         Column(Modifier.fillMaxSize().padding(horizontal = 20.mpx, vertical = 16.mpx)) {
@@ -631,7 +651,7 @@ private fun OnChannelsRow(item: GuideSportItem, now: Long, modifier: Modifier, o
     StageRow(onClick = onClick, height = 96.mpx, modifier = modifier, horizontalPadding = 18.mpx) { _ ->
         ChannelLogoTile(
             logoUrl = ch.logoUrl,
-            modifier = Modifier.size(78.mpx, 48.mpx).background(stageStillBack, RoundedCornerShape(10.mpx)),
+            modifier = Modifier.size(78.mpx, 48.mpx).background(stageStillBack, tv.own.owntv.ui.theme.stageRounded(10.mpx)),
             fill = Color.Transparent,
         ) {}
         Column(Modifier.weight(1f)) {
@@ -684,7 +704,7 @@ internal fun MatchMenu(
                 if (!over) {
                     match.competitors.forEachIndexed { i, c ->
                         val team = FollowedTeam(match.sport, c.team.id, c.team.name, c.team.abbreviation, tv.own.owntv.core.sports.model.League.keyOf(match.sport, match.leagueSlug))
-                        val following = config.teams.any { it.key == team.key }
+                        val following = config.teams.any { it.same(team) }
                         StageMenuItem(
                             text = c.team.name,
                             icon = OwnTVIcon.STAR,
@@ -719,3 +739,6 @@ internal fun MatchMenu(
 /** A side's name on a card: the short name, unless ESPN gives only a code ("GHA" in cricket), then the full name. */
 internal fun teamLabel(t: tv.own.owntv.core.sports.model.Team): String =
     if (t.shortName.length <= 4 && t.shortName == t.shortName.uppercase() && t.name.length > t.shortName.length) t.name else t.shortName
+
+private const val TEAM_PICKER_PREFS = "tctv_sports_ui"
+private const val TEAM_PICKER_OFFERED = "team_picker_offered"

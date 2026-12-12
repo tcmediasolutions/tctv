@@ -202,7 +202,7 @@ private fun UltraHdBadge(label: String) {
         label,
         style = tv.own.owntv.ui.theme.stageText(18, 800),
         color = Color(0xFF1A1300),
-        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xFFE2B23C)).padding(horizontal = 8.dp, vertical = 1.dp),
+        modifier = Modifier.clip(tv.own.owntv.ui.theme.stageRounded(5.dp)).background(Color(0xFFE2B23C)).padding(horizontal = 8.dp, vertical = 1.dp),
     )
 }
 
@@ -210,7 +210,7 @@ private fun UltraHdBadge(label: String) {
 @Composable
 private fun ChannelLogo(logoUrl: String?, title: String?, size: Int, modifier: Modifier = Modifier) {
     Box(
-        modifier.size(size.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF004F46)),
+        modifier.size(size.dp).clip(tv.own.owntv.ui.theme.stageRounded(10.dp)).background(Color(0xFF004F46)),
         contentAlignment = Alignment.Center,
     ) {
         if (!logoUrl.isNullOrBlank()) AsyncImage(model = logoUrl, contentDescription = null, modifier = Modifier.fillMaxSize())
@@ -229,10 +229,10 @@ internal fun ChannelOsdCard(
     guide: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.widthIn(max = if (guide != null) 420.dp else 340.dp).clip(RoundedCornerShape(14.dp)).background(hudShade(0.55f)).padding(14.dp),
+        modifier = modifier.widthIn(max = if (guide != null) 420.dp else 340.dp).clip(tv.own.owntv.ui.theme.stageRounded(14.dp)).background(hudShade(0.55f)).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF004F46)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(44.dp).clip(tv.own.owntv.ui.theme.stageRounded(10.dp)).background(Color(0xFF004F46)), contentAlignment = Alignment.Center) {
             if (!logoUrl.isNullOrBlank()) AsyncImage(model = logoUrl, contentDescription = null, modifier = Modifier.fillMaxSize())
             else Text((title ?: "?").take(3).uppercase(), style = tv.own.owntv.ui.theme.stageText(22, 700), color = Color(0xFF6FF8E4), fontWeight = FontWeight.Bold)
         }
@@ -282,7 +282,7 @@ internal fun ChannelNumberCard(digits: String, modifier: Modifier = Modifier, er
     }
     val track = hudInk.copy(alpha = 0.08f)
     Column(
-        modifier.widthIn(min = 148.dp, max = 340.dp).clip(RoundedCornerShape(14.dp)).background(hudShade(0.55f))
+        modifier.widthIn(min = 148.dp, max = 340.dp).clip(tv.own.owntv.ui.theme.stageRounded(14.dp)).background(hudShade(0.55f))
             // Painted, not laid out: a real bar would fillMaxWidth and stretch the card to its max width.
             .drawWithContent {
                 drawContent()
@@ -308,7 +308,7 @@ internal fun ChannelNumberCard(digits: String, modifier: Modifier = Modifier, er
                 if (error == null) {
                     Box(
                         Modifier.padding(start = 4.dp, bottom = 4.dp).width(3.dp).height(22.dp)
-                            .clip(RoundedCornerShape(2.dp)).background(accent.copy(alpha = caretAlpha)),
+                            .clip(tv.own.owntv.ui.theme.stageRounded(2.dp)).background(accent.copy(alpha = caretAlpha)),
                     )
                 }
             }
@@ -632,7 +632,7 @@ internal fun NextEpisodeCard(
     Column(
         modifier = modifier
             .widthIn(max = 360.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(tv.own.owntv.ui.theme.stageRounded(16.dp))
             .background(hudShade(0.82f))
             .padding(horizontal = 18.dp, vertical = 14.dp),
     ) {
@@ -699,7 +699,7 @@ internal fun NextEpisodeNotice(title: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .widthIn(max = 360.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(tv.own.owntv.ui.theme.stageRounded(16.dp))
             .background(hudShade(0.82f))
             .padding(horizontal = 18.dp, vertical = 14.dp),
     ) {

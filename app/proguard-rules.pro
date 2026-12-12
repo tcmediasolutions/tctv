@@ -22,3 +22,8 @@
 #     EpgAutoRefresh, PlaylistAutoRefresh, ...) round-trip through Enum.name/valueOf.
 #     Renaming a constant would silently reset settings and break old backups. ---
 -keep enum tv.own.owntv.** { *; }
+
+# tcTV: ui/perf/SemanticsGate.kt quietComposeAccessibility() sets this field by name.
+-keepclassmembers class androidx.compose.ui.platform.AndroidComposeViewAccessibilityDelegateCompat {
+    java.util.List _enabledServices;
+}

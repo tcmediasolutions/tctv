@@ -30,6 +30,9 @@ import tv.own.owntv.core.brand.AppIconSwitcher
 import tv.own.owntv.core.brand.PixelMark as CorePixelMark
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.ui.theme.stageAccent
+import tv.own.owntv.ui.theme.LocalMainFontFamily
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.text.withStyle
 
 /**
  * The icon colour the launcher shows right now. The in-app logo follows it, not the saved choice, so
@@ -57,22 +60,15 @@ private fun accentTriangle(): Color? {
  */
 @Composable
 fun BrandMark(icon: AppIcon, size: Dp, modifier: Modifier = Modifier, followAccent: Boolean = true) {
-    val small = size <= 32.dp
-    val accent = accentTriangle().takeIf { followAccent }
-    if (icon == AppIcon.PIXEL && !small) {
-        PixelMark(modifier.size(size), triangle = accent ?: Color(icon.accent))
-        return
-    }
-    Box(modifier.size(size)) {
-        Image(painterResource(if (small) icon.markSmall else icon.mark), contentDescription = null, modifier = Modifier.fillMaxSize())
-        if (accent != null && icon.isCard(small)) {
-            Image(
-                painterResource(if (small) R.drawable.owntv_mark_play_small else R.drawable.owntv_mark_play),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                colorFilter = ColorFilter.tint(accent),
-            )
-        }
+    // TCtv: one mark for every icon colour, the TC logo.
+    // White on dark surfaces; on a light theme the mark takes the dark brand navy.
+    val light = tv.own.owntv.ui.theme.LocalStagePalette.current.isLight
+    // The mark is wider than tall (640 x 420): a box of exactly that shape, so no blank side margins.
+    Box(modifier.height(size).width(size * 1.524f)) {
+        Image(
+            painterResource(R.drawable.tctv_mark), contentDescription = null, modifier = Modifier.fillMaxSize(),
+            colorFilter = if (light) ColorFilter.tint(Color(0xFF020A24)) else null,
+        )
     }
 }
 
@@ -105,13 +101,14 @@ private val PixelPower = Color(CorePixelMark.POWER)
  * core's two vectors at [width]; its height follows the 988 × 182 drawing.
  */
 @Composable
-fun Wordmark(width: Dp, modifier: Modifier = Modifier, tv: Color = stageAccent.accent, own: Color = WordmarkCream) {
-    Box(modifier.width(width).height(width * 182f / 988f)) {
-        Image(painterResource(R.drawable.owntv_wordmark_own), null, Modifier.fillMaxSize(), colorFilter = ColorFilter.tint(own))
-        Image(painterResource(R.drawable.owntv_wordmark_tv), null, Modifier.fillMaxSize(), colorFilter = ColorFilter.tint(tv))
-    }
+fun Wordmark(width: Dp, modifier: Modifier = Modifier, tv: Color = TctvBlue, own: Color = WordmarkCream) {
+    // tcTV: the wordmark drawn the same way as tcLauncher's (bold italic, "tc" paper, "TV" cyan), from
+    // tc-brand's tc_wordmark_tv (the picture tcLauncher uses). [width] keeps its old meaning; the height follows the old lockup.
+    val h = width * 0.3f * 700f / 989
+    Image(painterResource(R.drawable.tctv_wordmark), androidx.compose.ui.res.stringResource(R.string.app_name), modifier.height(h))
 }
 
+val TctvBlue = Color(0xFF12AEF3)
 val WordmarkCream = Color(0xFFFFF6EE)
 
 /**
@@ -141,7 +138,7 @@ fun BrandLockup(
         Row(
             modifier = modifier,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy((markSize * 0.23f).dp),
+            horizontalArrangement = Arrangement.spacedBy((markSize * 0.1f).dp),
         ) { parts() }
     }
 }

@@ -32,7 +32,6 @@ import org.koin.androidx.compose.koinViewModel
 import androidx.tv.material3.Text
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ProfileEntity
-import tv.own.owntv.ui.components.OwnTVAvatar
 import tv.own.owntv.ui.components.OwnTVIcon
 
 /**
@@ -109,7 +108,13 @@ private fun ProfileTile(profile: ProfileEntity, modifier: Modifier = Modifier, o
             contentAlignment = Alignment.Center,
         ) { _ ->
             Box(contentAlignment = Alignment.TopEnd) {
-                OwnTVAvatar(avatarId = profile.avatarId, imagePath = profile.avatarPath.orEmpty(), modifier = Modifier.size(104.dp))
+                // tcTV: the same avatar as the rail — the initial on the orange gradient when there is no
+                // picture — rather than OwnTV's teal silhouette (104 dp = 187 design px).
+                tv.own.owntv.features.shell.components.RailAvatar(
+                    initial = profile.name.trim().take(1).uppercase(),
+                    size = 187, textSize = 80,
+                    avatarId = profile.avatarId, imagePath = profile.avatarPath.orEmpty(),
+                )
                 if (profile.pinHash != null) {
                     Box(Modifier.size(26.dp).clip(CircleShape).background(tv.own.owntv.ui.theme.StageColors.Ink.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
                         OwnTVIcon(OwnTVIcon.SETTINGS, tint = tv.own.owntv.ui.theme.StageColors.Text, modifier = Modifier.size(14.dp))

@@ -175,7 +175,7 @@ fun BackupScreen(
     ) {
         Text(stringResource(R.string.settings_backup_title), style = stageText(42, 800, (-1).mpxSp), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val last = lastBackup
-        val cardShape = RoundedCornerShape(26.mpx)
+        val cardShape = tv.own.owntv.ui.theme.stageRounded(26.mpx)
         Row(
             Modifier
                 .padding(top = 26.mpx)
@@ -275,7 +275,7 @@ fun BackupScreen(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.mpx), verticalArrangement = Arrangement.spacedBy(10.mpx)) {
             BackupManager.Section.entries.forEach { section ->
                 Row(
-                    Modifier.height(44.mpx).background(StageColors.ControlFill, RoundedCornerShape(15.mpx)).padding(horizontal = 16.mpx),
+                    Modifier.height(44.mpx).background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(15.mpx)).padding(horizontal = 16.mpx),
                     horizontalArrangement = Arrangement.spacedBy(9.mpx),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -685,7 +685,7 @@ private fun CheckRow(
 private fun BackupTool(text: String, icon: OwnTVIcon, modifier: Modifier = Modifier, onClick: () -> Unit) {
     StageSurface(
         onClick = onClick, radius = 15.mpx, modifier = modifier.height(42.mpx),
-        idle = Modifier.background(StageColors.ControlFill, RoundedCornerShape(15.mpx)),
+        idle = Modifier.background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(15.mpx)),
     ) { focused ->
         val c = if (focused) stageAccent.onAccent else StageColors.Text
         Row(Modifier.padding(horizontal = 16.mpx), horizontalArrangement = Arrangement.spacedBy(9.mpx), verticalAlignment = Alignment.CenterVertically) {

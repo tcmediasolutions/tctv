@@ -67,7 +67,7 @@ internal fun SettingsLivePreview() {
         Modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(18.mpx))
+            .clip(tv.own.owntv.ui.theme.stageRounded(18.mpx))
             .drawBehind { drawInnerRing(ink.copy(alpha = 0.1f), 1.mpx.toPx(), 18.mpx.toPx()) },
     ) {
         // The 1920 × 1080 frame, scaled down to the box: every size below is the real screen's.
@@ -115,7 +115,7 @@ internal fun SettingsLivePreview() {
                         Modifier
                             .height(64.mpx)
                             .drawBehind { drawOuterRing(a.focus, 3.mpx.toPx(), 22.mpx.toPx()) }
-                            .background(a.accent, RoundedCornerShape(22.mpx))
+                            .background(a.accent, tv.own.owntv.ui.theme.stageRounded(22.mpx))
                             .padding(horizontal = 30.mpx),
                         horizontalArrangement = Arrangement.spacedBy(12.mpx),
                         verticalAlignment = Alignment.CenterVertically,
@@ -140,7 +140,7 @@ internal fun SettingsLivePreview() {
                                 model = backdropOf(item),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxWidth().height(214.mpx).clip(RoundedCornerShape(16.mpx)).background(ink.copy(alpha = 0.06f)),
+                                modifier = Modifier.fillMaxWidth().height(214.mpx).clip(tv.own.owntv.ui.theme.stageRounded(16.mpx)).background(ink.copy(alpha = 0.06f)),
                             )
                             StageProgress(listOf(0.55f, 0.3f, 0.8f, 0.45f, 0.2f)[i], Modifier.padding(top = 10.mpx).fillMaxWidth())
                         }

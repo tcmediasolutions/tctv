@@ -603,7 +603,7 @@ internal fun StageDownloadRow(
                 horizontalArrangement = Arrangement.spacedBy(24.mpx),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(190.mpx, 107.mpx).clip(RoundedCornerShape(14.mpx))) { art() }
+                Box(Modifier.size(190.mpx, 107.mpx).clip(tv.own.owntv.ui.theme.stageRounded(14.mpx))) { art() }
                 Column(Modifier.weight(1f)) {
                     Text(title, style = stageText(24, 700), color = if (hasFocus) StageColors.FxText else StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(line, style = stageText(17, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.mpx))
@@ -620,7 +620,7 @@ internal fun StageDownloadRow(
                             StageSurface(
                                 onClick = a.onClick, radius = 15.mpx,
                                 modifier = Modifier.height(40.mpx).then(if (i == 0) Modifier.focusRequester(firstAction) else Modifier),
-                                idle = Modifier.background(StageColors.ControlFill, RoundedCornerShape(15.mpx)),
+                                idle = Modifier.background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(15.mpx)),
                             ) { focused ->
                                 val c = if (focused) stageAccent.onAccent else StageColors.Text
                                 Row(Modifier.padding(horizontal = 16.mpx), horizontalArrangement = Arrangement.spacedBy(9.mpx), verticalAlignment = Alignment.CenterVertically) {

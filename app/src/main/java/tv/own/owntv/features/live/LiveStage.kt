@@ -205,12 +205,38 @@ internal fun LivePlate(
     width: androidx.compose.ui.unit.Dp,
     height: androidx.compose.ui.unit.Dp,
     radius: androidx.compose.ui.unit.Dp = StageRadii.Plate,
+    /** tcTV: when given, a channel with no logo shows its name on a colour card instead of the TV glyph. */
+    name: String? = null,
 ) {
-    Box(Modifier.size(width, height).clip(RoundedCornerShape(radius))) {
+    Box(Modifier.size(width, height).clip(tv.own.owntv.ui.theme.stageRounded(radius))) {
         ChannelLogoTile(logoUrl = logoUrl, modifier = Modifier.fillMaxSize(), fill = StageColors.ControlFill) {
-            OwnTVIcon(OwnTVIcon.LIVE_TV, tint = StageColors.Dim, modifier = Modifier.align(Alignment.Center).size(height * 0.5f))
+            val mono = name?.let { channelMonogram(it) }
+            if (mono == null) {
+                OwnTVIcon(OwnTVIcon.LIVE_TV, tint = StageColors.Dim, modifier = Modifier.align(Alignment.Center).size(height * 0.5f))
+            } else {
+                Box(Modifier.fillMaxSize().background(monogramColor(name)), contentAlignment = Alignment.Center) {
+                    androidx.tv.material3.Text(mono, style = tv.own.owntv.ui.theme.stageText(17, 800), color = Color.White, maxLines = 1, softWrap = false)
+                }
+            }
         }
     }
+}
+
+/** "FOX 11 Springfield" → "FOX 11", "Golf Channel" → "GC": what a logo-less card says. */
+internal fun channelMonogram(name: String): String? {
+    val words = name.split(' ', '-', '_').filter { it.isNotBlank() }
+    if (words.isEmpty()) return null
+    val first = words[0]
+    return when {
+        first.length <= 4 && first.any { it.isLetter() } -> listOfNotNull(first.uppercase(), words.getOrNull(1)?.takeIf { w -> w.length <= 3 && w.all { it.isDigit() } }).joinToString(" ")
+        else -> words.take(2).joinToString("") { it.take(1).uppercase() }
+    }
+}
+
+/** A steady, muted colour per channel name (the same name always gets the same card). */
+internal fun monogramColor(name: String): Color {
+    val tones = listOf(0xFF1E3A5F, 0xFF3B2A5C, 0xFF5A2A2A, 0xFF1F4D3A, 0xFF4A3B1A, 0xFF27424F, 0xFF4A2340, 0xFF2F3A4A)
+    return Color(tones[(name.hashCode() and 0x7fffffff) % tones.size])
 }
 
 internal fun minutesLeft(p: XtEpgEntry, nowMs: Long = System.currentTimeMillis()): Long =
@@ -281,7 +307,7 @@ internal fun LiveStagePane(
                 .drawBehind {
                     drawBoxShadow(videoShadow, 80.mpx.toPx(), videoR.toPx(), dy = 30.mpx.toPx())
                 }
-                .clip(RoundedCornerShape(videoR))
+                .clip(tv.own.owntv.ui.theme.stageRounded(videoR))
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
@@ -322,7 +348,7 @@ internal fun LiveStagePane(
                 Text(
                     stringResource(R.string.content_preview_single_stream),
                     style = stageText(15, 700), color = Color.White,
-                    modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.mpx)).padding(horizontal = 12.mpx, vertical = 6.mpx),
+                    modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.7f), tv.own.owntv.ui.theme.stageRounded(8.mpx)).padding(horizontal = 12.mpx, vertical = 6.mpx),
                 )
             }
         }

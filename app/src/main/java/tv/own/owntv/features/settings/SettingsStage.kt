@@ -553,10 +553,10 @@ fun PopupSizeSample(sizePercent: Int) {
             Text(stringResource(R.string.content_exit_owntv), style = stageText(38, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(stringResource(R.string.content_exit_confirmation), style = stageText(18, 400), color = StageColors.Muted, modifier = Modifier.padding(top = 10.mpx))
             Row(Modifier.fillMaxWidth().padding(top = 46.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx, Alignment.End)) {
-                Box(Modifier.height(56.mpx).background(a.accent, RoundedCornerShape(StageRadii.Button)).padding(horizontal = 26.mpx), contentAlignment = Alignment.Center) {
+                Box(Modifier.height(56.mpx).background(a.accent, tv.own.owntv.ui.theme.stageRounded(StageRadii.Button)).padding(horizontal = 26.mpx), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.common_cancel), style = stageText(19, 700), color = a.onAccent, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
-                Box(Modifier.height(56.mpx).background(a.accent.copy(alpha = 0.2f), RoundedCornerShape(StageRadii.Button)).padding(horizontal = 26.mpx), contentAlignment = Alignment.Center) {
+                Box(Modifier.height(56.mpx).background(a.accent.copy(alpha = 0.2f), tv.own.owntv.ui.theme.stageRounded(StageRadii.Button)).padding(horizontal = 26.mpx), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.common_exit), style = stageText(19, 700), color = a.accent, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
@@ -634,6 +634,8 @@ fun StageSettingRow(
     marked: Boolean = false,
     /** Keep the panel on this row while focus is in its actions (list pages). */
     keepPanel: Boolean = false,
+    /** Drawn in place of [icon] when set (a team's crest). */
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val a = stageAccent
     val panel = LocalSettingsPanel.current
@@ -652,7 +654,7 @@ fun StageSettingRow(
         enabled = enabled,
         // A span member, or the row whose actions the panel is showing while focus is in them.
         // …or the row whose choices are open in the panel.
-        idle = if (marked || keepPanel || (panel?.editor != null && panel.opener === self)) Modifier.background(a.accent.copy(alpha = 0.14f), RoundedCornerShape(StageRadii.Row)) else Modifier,
+        idle = if (marked || keepPanel || (panel?.editor != null && panel.opener === self)) Modifier.background(a.accent.copy(alpha = 0.14f), tv.own.owntv.ui.theme.stageRounded(StageRadii.Row)) else Modifier,
         onLongClick = onLongClick?.let { l -> { longAt = android.os.SystemClock.uptimeMillis(); l() } },
         modifier = modifier
             .focusRequester(self)
@@ -679,7 +681,7 @@ fun StageSettingRow(
             horizontalArrangement = Arrangement.spacedBy(18.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OwnTVIcon(icon, StageColors.Muted, Modifier.size(24.mpx))
+            if (leading != null) leading() else OwnTVIcon(icon, StageColors.Muted, Modifier.size(24.mpx))
             Column(Modifier.weight(1f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.mpx), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = stageText(21, 700), color = if (enabled) StageColors.Text else StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -738,7 +740,7 @@ private fun SettingValueView(value: SettingValue, onStep: ((Int) -> Unit)?) {
 @Composable
 private fun SegmentedDisplay(options: List<String>, selected: Int) {
     Row(
-        Modifier.background(StageColors.ControlFill, RoundedCornerShape(15.mpx)).padding(4.mpx),
+        Modifier.background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(15.mpx)).padding(4.mpx),
         horizontalArrangement = Arrangement.spacedBy(2.mpx),
     ) {
         options.forEachIndexed { i, label ->
@@ -746,7 +748,7 @@ private fun SegmentedDisplay(options: List<String>, selected: Int) {
             Box(
                 Modifier
                     .height(40.mpx)
-                    .then(if (on) Modifier.background(LocalStagePalette.current.segmentOn, RoundedCornerShape(11.mpx)) else Modifier)
+                    .then(if (on) Modifier.background(LocalStagePalette.current.segmentOn, tv.own.owntv.ui.theme.stageRounded(11.mpx)) else Modifier)
                     .padding(horizontal = 14.mpx),
                 contentAlignment = Alignment.Center,
             ) {
@@ -924,6 +926,7 @@ fun StageFieldRow(
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val imeWatcher = tv.own.owntv.ui.components.LocalTvImeWatcher.current
     val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     fun stop() {
         if (!editing) return
         editing = false
@@ -995,10 +998,26 @@ fun StageFieldRow(
                             .focusProperties { canFocus = editing }
                             .onFocusChanged { if (editing && !it.isFocused) stop() }
                             .onPreviewKeyEvent {
-                                if (it.key == Key.Back) {
-                                    if (it.type == KeyEventType.KeyUp) stop()
-                                    true
-                                } else false
+                                when {
+                                    it.key == Key.Back -> {
+                                        if (it.type == KeyEventType.KeyUp) stop()
+                                        true
+                                    }
+                                    // tcTV: with the keyboard closed by its own Back, the field still had
+                                    // focus and a one-line field keeps ▲▼, so the D-pad seemed stuck.
+                                    // ▲▼ end editing and move on, as they would from the row.
+                                    it.key == Key.DirectionUp || it.key == Key.DirectionDown -> {
+                                        if (it.type == KeyEventType.KeyDown) {
+                                            stop()
+                                            focusManager.moveFocus(
+                                                if (it.key == Key.DirectionUp) androidx.compose.ui.focus.FocusDirection.Up
+                                                else androidx.compose.ui.focus.FocusDirection.Down,
+                                            )
+                                        }
+                                        true
+                                    }
+                                    else -> false
+                                }
                             },
                         textStyle = stageText(15.5f, 500).copy(color = if (focused || editing) FocusedDesc else StageColors.Text),
                         singleLine = true,
@@ -1047,7 +1066,7 @@ fun StageActionColumn(actions: List<StageAction>, back: FocusRequester?, first: 
             StageSurface(
                 onClick = { if (android.os.SystemClock.uptimeMillis() - longAt > 800) act.onClick() },
                 radius = StageRadii.Pill,
-                idle = Modifier.background(StageColors.ControlFill, RoundedCornerShape(StageRadii.Pill)),
+                idle = Modifier.background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(StageRadii.Pill)),
                 onLongClick = act.onLongClick?.let { l -> { longAt = android.os.SystemClock.uptimeMillis(); l() } },
                 modifier = Modifier
                     .fillMaxWidth()

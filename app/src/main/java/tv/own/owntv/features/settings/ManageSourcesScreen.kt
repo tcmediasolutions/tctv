@@ -168,6 +168,7 @@ fun ManageSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 modifier = Modifier,
                 parents = listOf(stringResource(R.string.settings_playlists), stringResource(R.string.setup_edit_source)),
                 note = stringResource(R.string.settings_remote_edit_note),
+                cloud = false,
             )
         } else if (editingSource != null) {
             val src = editingSource!!

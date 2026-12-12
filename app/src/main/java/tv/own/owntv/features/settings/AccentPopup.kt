@@ -104,7 +104,7 @@ fun AccentPopup(
                 Modifier
                     .height(54.mpx)
                     .drawBehind { drawOuterRing(a.focus, 3.mpx.toPx(), 22.mpx.toPx()) }
-                    .background(a.accent, RoundedCornerShape(22.mpx))
+                    .background(a.accent, tv.own.owntv.ui.theme.stageRounded(22.mpx))
                     .padding(horizontal = 26.mpx),
                 horizontalArrangement = Arrangement.spacedBy(10.mpx),
                 verticalAlignment = Alignment.CenterVertically,
@@ -332,7 +332,7 @@ private fun ColorField(hue: Float, sat: Float, value: Float, onHue: (Float) -> U
                 Modifier
                     .fillMaxWidth()
                     .height(330.mpx)
-                    .clip(RoundedCornerShape(22.mpx))
+                    .clip(tv.own.owntv.ui.theme.stageRounded(22.mpx))
                     .background(Brush.horizontalGradient(listOf(Color.White, hueColor)))
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black))),
             ) {
@@ -360,14 +360,14 @@ private fun ColorField(hue: Float, sat: Float, value: Float, onHue: (Float) -> U
                     .height(26.mpx)
                     .background(
                         Brush.horizontalGradient((0..360 step 60).map { Color(android.graphics.Color.HSVToColor(floatArrayOf(it.toFloat(), 1f, 1f))) }),
-                        RoundedCornerShape(13.mpx),
+                        tv.own.owntv.ui.theme.stageRounded(13.mpx),
                     ),
             ) {
                 Box(
                     Modifier
                         .offset(x = (maxWidth - 12.mpx) * (hue / 360f).coerceIn(0f, 1f), y = (-4).mpx)
                         .size(12.mpx, 34.mpx)
-                        .background(Color.White, RoundedCornerShape(6.mpx)),
+                        .background(Color.White, tv.own.owntv.ui.theme.stageRounded(6.mpx)),
                 )
             }
         }

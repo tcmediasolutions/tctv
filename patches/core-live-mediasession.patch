@@ -1,0 +1,190 @@
+diff --git a/core/src/main/java/tv/own/owntv/core/live/LiveEpgReader.kt b/core/src/main/java/tv/own/owntv/core/live/LiveEpgReader.kt
+index c396a5bd..7f660280 100644
+--- a/core/src/main/java/tv/own/owntv/core/live/LiveEpgReader.kt
++++ b/core/src/main/java/tv/own/owntv/core/live/LiveEpgReader.kt
+@@ -98,7 +98,7 @@ class LiveEpgReader(
+ 
+     /** Now/next for [ch], cached ~5 min. Prefers a manual EPG match / stored bulk guide, then falls
+      *  back to Xtream's short EPG API. */
+-    suspend fun nowNext(ch: ChannelEntity, cust: SectionCustomizations, globalShiftMinutes: Int): EpgNowNext? =
++    suspend fun nowNext(ch: ChannelEntity, cust: SectionCustomizations, globalShiftMinutes: Int, storedOnly: Boolean = false): EpgNowNext? =
+         withContext(Dispatchers.IO) {
+             val now = System.currentTimeMillis()
+             cache[ch.id]?.takeIf { cachedNowNextUsable(it.at, it.data, now) }?.let { return@withContext it.data }
+@@ -131,6 +131,7 @@ class LiveEpgReader(
+             }
+ 
+             // 2) Provider short-EPG API fallback (Xtream get_short_epg / Stalker get_short_epg).
++            if (storedOnly) return@withContext null // callers that must never touch the network (TC Launcher's feed)
+             val entries = providerEntries(ch, shift) ?: return@withContext null
+             // A gap in the provider's own guide data around "now" (nothing covers this instant) must leave
+             // current null — picking the next entry that simply hasn't ended yet would mislabel an upcoming
+diff --git a/core/src/main/java/tv/own/owntv/core/sports/SportsRepository.kt b/core/src/main/java/tv/own/owntv/core/sports/SportsRepository.kt
+index ea866501..8c86ba3e 100644
+--- a/core/src/main/java/tv/own/owntv/core/sports/SportsRepository.kt
++++ b/core/src/main/java/tv/own/owntv/core/sports/SportsRepository.kt
+@@ -217,6 +217,9 @@ class SportsRepository(
+      * The board, kept fresh for [demand] while it is collected. The demand is registered when
+      * collection starts and withdrawn when it stops, so a screen needs no explicit start or stop.
+      */
++    /** The stored board as it is, without registering a demand or starting the engine (TC Launcher's feed). */
++    suspend fun cachedBoard(): SportsBoard = kotlinx.coroutines.withContext(serial) { if (_board.value.matches.isEmpty()) runCatching { loadCache() }; _board.value }
++
+     fun observe(demand: Demand): Flow<SportsBoard> = board
+         .onStart {
+             demands.update { it + demand }
+diff --git a/player-core/src/main/java/tv/own/owntv/player/PlaybackSession.kt b/player-core/src/main/java/tv/own/owntv/player/PlaybackSession.kt
+index e0fbe709..3649fbbe 100644
+--- a/player-core/src/main/java/tv/own/owntv/player/PlaybackSession.kt
++++ b/player-core/src/main/java/tv/own/owntv/player/PlaybackSession.kt
+@@ -68,6 +68,29 @@ class PlaybackSession(
+ ) {
+ 
+     /** What losing audio focus transiently should do to playback. See the class doc. */
++    /**
++     * What is on the live channel right now, supplied by the host from its guide data. When set while a live
++     * channel plays, the platform session reports the PROGRAMME as the title, the channel as artist/subtitle,
++     * the channel number as album, the channel logo as artwork, the programme length as the duration and the
++     * time since it started as the position (so a TV card can draw a progress bar). Null = the plain engine
++     * metadata (channel name + number), exactly as before. Hosts must clear it when playback is not live TV.
++     */
++    data class LiveNowInfo(
++        val channel: String,
++        val channelNumber: String? = null,
++        val logoUrl: String? = null,
++        val program: String? = null,
++        val startMs: Long? = null,
++        val endMs: Long? = null,
++    )
++
++    private val liveInfoFlow = MutableStateFlow<LiveNowInfo?>(null)
++
++    /** Set (or clear with null) what is on the live channel; takes effect on the next publish. */
++    fun setLiveInfo(info: LiveNowInfo?) {
++        liveInfoFlow.value = info
++    }
++
+     enum class FocusPolicy {
+         /** Quieten by [DUCK_DB] and keep playing — a television. */
+         DUCK,
+@@ -163,7 +186,10 @@ class PlaybackSession(
+             engine.currentMeta,
+             engine.position,
+             engine.duration,
+-        ) { playing, meta, position, duration -> State(playing, meta, position, duration, engine.isLiveContent) }
++            liveInfoFlow,
++        ) { playing, meta, position, duration, info ->
++            State(playing, meta, position, duration, engine.isLiveContent, info.takeIf { engine.isLiveContent })
++        }
+             .onEach(::publish)
+             .launchIn(scope)
+     }
+@@ -179,7 +205,13 @@ class PlaybackSession(
+         get() = runCatching { session?.sessionToken }.getOrNull()
+ 
+     /** The parts of [State] that actually reach `MediaMetadata`; see [publish]. */
+-    private data class MetaKey(val title: String, val subtitle: String, val durationMs: Long)
++    private data class MetaKey(
++        val title: String,
++        val subtitle: String,
++        val durationMs: Long,
++        val album: String? = null,
++        val artUri: String? = null,
++    )
+ 
+     private var lastMetaKey: MetaKey? = null
+ 
+@@ -189,6 +221,7 @@ class PlaybackSession(
+         val positionMs: Long,
+         val durationMs: Long,
+         val live: Boolean,
++        val info: LiveNowInfo? = null,
+     )
+ 
+     private fun publish(state: State) {
+@@ -206,21 +239,45 @@ class PlaybackSession(
+             // duration only change when the ITEM does. Rebuilding and re-publishing MediaMetadata dozens
+             // of times a second was pure waste, and every controller on the TV had to process each one.
+             // The playback state below still updates every tick: a controller needs the moving position.
+-            val metaKey = MetaKey(
+-                title = state.meta.title.orEmpty(),
+-                subtitle = state.meta.subtitle.orEmpty(),
+-                // Live has no meaningful duration; -1 tells a controller "not seekable/unknown".
+-                durationMs = if (state.live) -1L else state.durationMs,
+-            )
++            val info = state.info
++            val programLenMs = if (info?.startMs != null && info.endMs != null) {
++                (info.endMs - info.startMs).takeIf { it > 0 }
++            } else {
++                null
++            }
++            val metaKey = if (info != null) {
++                MetaKey(
++                    title = info.program?.takeIf { it.isNotBlank() } ?: info.channel,
++                    subtitle = info.channel,
++                    // The programme's length when the guide has it; otherwise -1 (unknown), as for any live stream.
++                    durationMs = programLenMs ?: -1L,
++                    album = info.channelNumber,
++                    artUri = info.logoUrl?.takeIf { it.startsWith("http") },
++                )
++            } else {
++                MetaKey(
++                    title = state.meta.title.orEmpty(),
++                    subtitle = state.meta.subtitle.orEmpty(),
++                    // Live has no meaningful duration; -1 tells a controller "not seekable/unknown".
++                    durationMs = if (state.live) -1L else state.durationMs,
++                )
++            }
+             if (metaKey != lastMetaKey) {
+                 lastMetaKey = metaKey
+-                s.setMetadata(
+-                    MediaMetadata.Builder()
+-                        .putString(MediaMetadata.METADATA_KEY_TITLE, metaKey.title)
+-                        .putString(MediaMetadata.METADATA_KEY_ARTIST, metaKey.subtitle)
+-                        .putLong(MediaMetadata.METADATA_KEY_DURATION, metaKey.durationMs)
+-                        .build(),
+-                )
++                val b = MediaMetadata.Builder()
++                    .putString(MediaMetadata.METADATA_KEY_TITLE, metaKey.title)
++                    .putString(MediaMetadata.METADATA_KEY_ARTIST, metaKey.subtitle)
++                    .putLong(MediaMetadata.METADATA_KEY_DURATION, metaKey.durationMs)
++                if (info != null) {
++                    b.putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, metaKey.title)
++                    b.putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, metaKey.subtitle)
++                    metaKey.album?.let { b.putString(MediaMetadata.METADATA_KEY_ALBUM, it) }
++                    metaKey.artUri?.let {
++                        b.putString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI, it)
++                        b.putString(MediaMetadata.METADATA_KEY_ART_URI, it)
++                    }
++                }
++                s.setMetadata(b.build())
+             }
+             var actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+                 PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
+@@ -234,7 +291,13 @@ class PlaybackSession(
+                     .setActions(actions)
+                     .setState(
+                         if (state.playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+-                        state.positionMs,
++                        // Live with a known programme: elapsed time since it started, so a TV card's progress
++                        // bar is right. Never negative, never past the programme's end.
++                        if (info?.startMs != null && programLenMs != null) {
++                            (System.currentTimeMillis() - info.startMs).coerceIn(0L, programLenMs)
++                        } else {
++                            state.positionMs
++                        },
+                         if (state.playing) 1f else 0f,
+                     )
+                     .build(),
+diff --git a/tools/i18n/safe_literals.txt b/tools/i18n/safe_literals.txt
+index de05cc33..447ea1c0 100644
+--- a/tools/i18n/safe_literals.txt
++++ b/tools/i18n/safe_literals.txt
+@@ -7229,6 +7229,7 @@
+ 1	technical	player-core/src/main/java/tv/own/owntv/player/PlaybackErrorLog.kt	•
+ 1	technical	player-core/src/main/java/tv/own/owntv/player/PlaybackSession.kt	DEPRECATION
+ 1	technical	player-core/src/main/java/tv/own/owntv/player/PlaybackSession.kt	OwnTV
++1	url	player-core/src/main/java/tv/own/owntv/player/PlaybackSession.kt	http
+ 1	compiler	player-core/src/main/java/tv/own/owntv/player/PlaybackSettings.kt	UNCHECKED_CAST
+ 1	log	player-core/src/main/java/tv/own/owntv/player/PlayerDiagnostics.kt	${e.tag}: ${e.text}
+ 1	regex	player-core/src/main/java/tv/own/owntv/player/PlayerDiagnostics.kt	(?:\\bhttp(?: error)? |\\bresponse code[:= ]+|\\bstatus(?: code)?[:= ]+)(\\d{3})\\b

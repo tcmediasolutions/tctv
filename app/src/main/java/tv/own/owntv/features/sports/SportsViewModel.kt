@@ -87,9 +87,11 @@ internal sealed interface HubChip {
  * chosen, or its sport is chosen, or My teams is chosen and it is one of theirs. Row 2: a chosen sport
  * with leagues chosen keeps only those leagues.
  */
-internal class ChipFilter(val config: SportsConfig, val chips: Set<HubChip>, leagues: Set<String>) {
+internal class ChipFilter(val config: SportsConfig, val chips: Set<HubChip>, leagues: Set<String>, private val top: Map<String, Set<String>> = emptyMap()) {
     private val chosenSports = chips.filterIsInstance<HubChip.One>().map { it.sport }.toSet()
     private val myTeamKeys = config.teams.map { it.key }.toSet()
+    // Team ids repeat across leagues of one sport (NFL 12 = Chiefs, college 12 = another team): a follow saved with its league only matches that league.
+    private val followsByKey = config.teams.groupBy { it.key }
 
     /** The followed leagues of the chosen sports, in the profile's order: the second chip row. */
     val sportLeagues: List<League> = config.followedLeagues().mapNotNull(SportsCatalog::league).filter { it.sport in chosenSports }
@@ -103,7 +105,10 @@ internal class ChipFilter(val config: SportsConfig, val chips: Set<HubChip>, lea
     /** The one sport chosen, if exactly one is. */
     val oneSport: Sport? get() = chosenSports.singleOrNull()
 
-    fun isMine(m: Match): Boolean = m.competitors.any { FollowedTeam(m.sport, it.team.id, it.team.name).key in myTeamKeys }
+    fun isMine(m: Match): Boolean { val lk = tv.own.owntv.core.sports.model.League.keyOf(m.sport, m.leagueSlug)
+        // tcTV: a Top 25 or top-seeded team counts too while that option is on (TopTeams).
+        if (top[lk]?.let { ids -> m.competitors.any { it.team.id in ids } } == true) return true
+        return m.competitors.any { c -> followsByKey[FollowedTeam(m.sport, c.team.id, c.team.name).key]?.any { it.league == lk || (it.league == null && it.name.equals(c.team.name, ignoreCase = true)) } == true } }
 
     fun passes(m: Match): Boolean {
         if (chips.isEmpty()) return true
@@ -118,7 +123,7 @@ internal class ChipFilter(val config: SportsConfig, val chips: Set<HubChip>, lea
         val followed = config.followedLeagues().mapNotNull(SportsCatalog::league)
             .sortedWith(compareBy({ config.rankOf(it.sport, it.key).first }, { config.rankOf(it.sport, it.key).second }))
         if (chips.isEmpty()) return@lazy followed.map { it.key }
-        val teamSports = config.teams.mapTo(HashSet()) { it.sport }
+        val teamSports = config.teams.mapTo(HashSet()) { it.sport } + top.keys.mapNotNull { SportsCatalog.league(it)?.sport }
         followed.filter { l ->
             (l.sport in chosenSports && leaguesOf(l.sport).let { it.isEmpty() || l.key in it }) || (myTeams && l.sport in teamSports)
         }.map { it.key }
@@ -212,6 +217,7 @@ class SportsViewModel(
     private val playback: SportsPlayback,
     private val calendar: SportsCalendar,
     private val teams: SportsTeams,
+    private val source: tv.own.owntv.core.sports.SportsSource,
     sourceDao: SourceDao,
 ) : ViewModel() {
 
@@ -528,11 +534,17 @@ class SportsViewModel(
 
     fun follows(config: SportsConfig, feed: String): Boolean = feed in config.followedLeagues()
 
+    /** tcTV: the Top 25 / top seeds lists for the options that are on (TopTeams). */
+    suspend fun refreshTopTeams(c: SportsConfig) = TopTeams.refresh(source, c)
+
+    /** Whether the active profile follows any team, read from the saved config (not the screen's first, empty state). */
+    suspend fun hasTeams(): Boolean = settings.activeSportsConfig.first().teams.isNotEmpty()
+
     /** Follow or unfollow a team (Hold OK on a card). */
     fun toggleTeam(team: FollowedTeam) = viewModelScope.launch {
         val pid = settings.activeProfileIdNow()
         settings.updateSportsConfig(pid) { c ->
-            if (c.teams.any { it.key == team.key }) c.copy(teams = c.teams.filterNot { it.key == team.key })
+            if (c.teams.any { it.same(team) }) c.copy(teams = c.teams.filterNot { it.same(team) })
             else c.copy(teams = c.teams + team)
         }
     }
@@ -548,6 +560,10 @@ class SportsViewModel(
      * and the play counts toward "Suggested from what you watch".
      */
     val lastPlayedChannelId: Long? get() = playback.lastPlayedChannelId
+
+    /** The match key a Home score tap asked to auto-play, if that request is still pending. */
+    val autoPlayKey: String? get() = playback.autoPlayKey
+    fun clearAutoPlay() { playback.autoPlayKey = null }
 
     fun playedFrom(match: Match, channels: List<WatchOption>, playing: ChannelEntity? = null) {
         playback.lastPlayedChannelId = playing?.id

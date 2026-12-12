@@ -259,7 +259,7 @@ private fun LeagueCardView(card: LeagueCard, locale: Locale, top: tv.own.owntv.c
     StageSurface(
         onClick = onClick, onLongClick = onHold, radius = r, focusStyle = StageFocus.FX, contentAlignment = Alignment.TopStart,
         modifier = Modifier.width(404.mpx).height(if (mine != null) 208.mpx else 176.mpx),
-        idle = Modifier.background(StageColors.Ink.copy(alpha = 0.045f), RoundedCornerShape(r)).drawBehind { drawInnerRing(Color.White.copy(alpha = 0.05f), 1.mpx.toPx(), r.toPx()) },
+        idle = Modifier.background(StageColors.Ink.copy(alpha = 0.045f), tv.own.owntv.ui.theme.stageRounded(r)).drawBehind { drawInnerRing(Color.White.copy(alpha = 0.05f), 1.mpx.toPx(), r.toPx()) },
     ) { _ ->
         Column(Modifier.fillMaxSize().padding(horizontal = 20.mpx, vertical = 16.mpx)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -491,7 +491,7 @@ private fun SidePanel(modifier: Modifier, title: String, small: String?, rows: L
     val r = 24.mpx
     Column(
         modifier
-            .background(Color(0xFF12181B).copy(alpha = 0.72f), RoundedCornerShape(r))
+            .background(Color(0xFF12181B).copy(alpha = 0.72f), tv.own.owntv.ui.theme.stageRounded(r))
             .drawBehind { drawInnerRing(Color.White.copy(alpha = 0.06f), 1.mpx.toPx(), r.toPx()) }
             .padding(horizontal = 22.mpx, vertical = 20.mpx),
     ) {
@@ -557,7 +557,7 @@ private fun raceWeekends(sessions: List<Match>): List<RaceWeekend> =
 private fun RaceRow(e: RaceWeekend, isNext: Boolean, locale: Locale, onClick: () -> Unit, modifier: Modifier) {
     StageSurface(
         onClick = onClick, radius = 14.mpx, modifier = modifier.fillMaxWidth().height(58.mpx),
-        idle = if (isNext) Modifier.background(stageAccent.accent.copy(alpha = 0.08f), RoundedCornerShape(14.mpx)) else Modifier,
+        idle = if (isNext) Modifier.background(stageAccent.accent.copy(alpha = 0.08f), tv.own.owntv.ui.theme.stageRounded(14.mpx)) else Modifier,
     ) { focused ->
         val text = if (focused) stageAccent.onAccent else StageColors.Text
         val muted = if (focused) stageAccent.onAccent else StageColors.Muted

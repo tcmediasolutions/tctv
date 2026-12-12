@@ -316,7 +316,7 @@ private fun androidx.compose.foundation.layout.BoxScope.TileCaption(name: String
         Modifier
             .align(Alignment.BottomStart)
             .padding(10.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(tv.own.owntv.ui.theme.stageRounded(8.dp))
             .background(hudShade(0.55f))
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -342,7 +342,7 @@ private fun androidx.compose.foundation.layout.BoxScope.TileCaption(name: String
 }
 
 private val TileGap = 6.dp
-private val TileShape = RoundedCornerShape(10.dp)
+private val TileShape = tv.own.owntv.ui.theme.stageRounded(10.dp)
 
 /** How long OK must be held for "open the tile menu" rather than "give it the sound". */
 private const val LongPressMs = 500L

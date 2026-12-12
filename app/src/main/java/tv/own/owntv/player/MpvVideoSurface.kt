@@ -176,6 +176,9 @@ fun ExoPreviewSurface(
      */
     useTextureView: Boolean = false,
 ) {
+    // Recording mode for demo videos: `adb shell setprop debug.tc.recmode 1` makes every player draw through a
+    // TextureView, so screen recorders (screenrecord, scrcpy) see the picture. Off unless that property is set.
+    val texture = useTextureView || RecMode.on
     // Only the full-screen live player passes autoFrameRate = true — the in-pane preview must never
     // reconfigure the display while the user is just scrolling the channel list.
     val fps by engine.videoFps.collectAsStateWithLifecycle()
@@ -193,7 +196,7 @@ fun ExoPreviewSurface(
         val surfaceGeneration by engine.surfaceGeneration.collectAsStateWithLifecycle()
         val viewModifier = Modifier.videoZoom(zoom, aspect, videoSize, maxWidth, maxHeight)
         key(surfaceGeneration) {
-            if (useTextureView) {
+            if (texture) {
                 AndroidView(
                     modifier = viewModifier,
                     factory = { ctx ->
@@ -344,4 +347,11 @@ private fun anchor(cue: androidx.media3.common.text.Cue, position: SubtitleStyle
             },
         )
         .build()
+}
+
+/** `debug.tc.recmode` = 1 (settable from adb shell, cleared on reboot): draw video through a TextureView for screen recording. */
+object RecMode {
+    val on: Boolean get() = runCatching {
+        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.tc.recmode") == "1"
+    }.getOrDefault(false)
 }

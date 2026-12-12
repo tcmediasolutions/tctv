@@ -170,6 +170,8 @@ internal fun scoreText(sport: Sport, score: Score?): String = when {
     else -> score.text
 }
 
+private val PeriodSports = setOf(Sport.BASKETBALL, Sport.FOOTBALL, Sport.HOCKEY, Sport.LACROSSE, Sport.AUSSIE_RULES)
+
 /** The state on a card's top line: the minute in red while live ("63'", "Set 2", "38.2 ov"), else the kick-off. */
 @Composable
 internal fun clockText(m: Match): String {
@@ -177,6 +179,9 @@ internal fun clockText(m: Match): String {
     return when {
         m.sport == Sport.TENNIS && clock != null && clock.period > 0 -> stringResource(R.string.sports_set, clock.period)
         m.sport == Sport.CRICKET && clock?.overs != null -> stringResource(R.string.sports_overs, clock.overs!!)
+        // Timed-period sports: the clock alone ("7:32") hides which quarter it is, so show ESPN's own
+        // "7:32 - 3rd" (it also covers "Halftime" and "End of 2nd").
+        m.isLive && m.sport in PeriodSports && m.statusText.isNotBlank() -> m.statusText
         clock != null && clock.display.isNotBlank() -> clock.display
         else -> m.statusText
     }

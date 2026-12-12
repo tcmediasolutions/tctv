@@ -1,5 +1,6 @@
 package tv.own.owntv.ui.stage
 
+import tv.own.owntv.ui.theme.stageRounded
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -313,7 +314,7 @@ fun StagePopupButton(
     compact: Boolean = false,
 ) {
     val a = stageAccent
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+    val shape = stageRounded(14.dp)
     StageSurface(
         onClick = onClick,
         onLongClick = onLongClick,

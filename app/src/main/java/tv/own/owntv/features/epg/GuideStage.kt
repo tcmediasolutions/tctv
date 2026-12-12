@@ -122,7 +122,7 @@ internal fun GuideVideo(
         modifier
             .aspectRatio(16f / 9f)
             .drawBehind { drawBoxShadow(videoShadow, 80.mpx.toPx(), r.toPx(), dy = 30.mpx.toPx()) }
-            .clip(RoundedCornerShape(r))
+            .clip(tv.own.owntv.ui.theme.stageRounded(r))
             .background(Color.Black),
         contentAlignment = Alignment.Center,
     ) {
@@ -180,11 +180,20 @@ internal fun GuideProgrammeBlock(
     details: String?,
     synopsis: String?,
     modifier: Modifier = Modifier,
+    // tcTV: for the programme on now — how far in (0..1), "13 min left", what's next, and a LIVE tag.
+    progress: Float? = null,
+    left: String? = null,
+    next: String? = null,
+    live: Boolean = false,
 ) {
     val a = stageAccent
     Column(modifier) {
         if (eyebrow != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.mpx), verticalAlignment = Alignment.CenterVertically) {
+                if (live) Text(
+                    stringResource(R.string.tctv_live), style = stageText(15, 800, 0.04.em), color = Color.White, maxLines = 1,
+                    modifier = Modifier.background(Color(0xFFE5484D), tv.own.owntv.ui.theme.stageRounded(6.mpx)).padding(horizontal = 9.mpx, vertical = 2.mpx),
+                )
                 OwnTVIcon(OwnTVIcon.CLOCK, a.accent, Modifier.size(18.mpx))
                 Text(eyebrow, style = stageText(18, 700, 0.02.em), color = a.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -196,12 +205,22 @@ internal fun GuideProgrammeBlock(
             )
         }
         if (details != null) Text(details, style = stageText(19, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (progress != null) {
+            Row(Modifier.padding(top = 14.mpx), horizontalArrangement = Arrangement.spacedBy(16.mpx), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(520.mpx).height(6.mpx).background(StageColors.Ink.copy(alpha = 0.12f), tv.own.owntv.ui.theme.stageRounded(3.mpx))) {
+                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(6.mpx).background(a.accent, tv.own.owntv.ui.theme.stageRounded(3.mpx)))
+                }
+                if (left != null) Text(left, style = stageText(18, 700), color = StageColors.Text, maxLines = 1)
+            }
+        }
+        val lines = if (next != null || progress != null) 1 else 2
         Text(
             synopsis.orEmpty(),
             style = stageText(19, 400).copy(lineHeight = (19 * 1.5f).mpxSp), color = stageTone(Color(0xFFCCD6D2), StageColors.Body),
-            maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 1000.mpx).padding(top = 12.mpx, bottom = 20.mpx),
+            maxLines = lines, minLines = lines, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 1000.mpx).padding(top = 12.mpx, bottom = if (next != null) 6.mpx else 20.mpx),
         )
+        if (next != null) Text(next, style = stageText(18, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 14.mpx))
     }
 }
 
@@ -233,7 +252,7 @@ internal fun GuideRuler(
             if (nowIn) {
                 Text(
                     formatTime(now), style = stageText(15, 800).copy(fontFeatureSettings = Tabular), color = a.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.background(a.accent, RoundedCornerShape(8.mpx)).padding(horizontal = 9.mpx, vertical = 3.mpx),
+                    modifier = Modifier.background(a.accent, tv.own.owntv.ui.theme.stageRounded(8.mpx)).padding(horizontal = 9.mpx, vertical = 3.mpx),
                 )
             }
         },
@@ -275,8 +294,9 @@ internal fun GuideChannelLabel(channel: ChannelEntity, name: String, dot: Color?
             // Always whole: the column fits the longest number in the list; only the name is cut.
             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(numberWidth),
         )
-        LivePlate(channel.displayLogoUrl, 58.mpx, 40.mpx, radius = 10.mpx)
-        Text(name, style = stageText(17, 700), color = if (selected) a.accent else StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        // tcTV: every logo on the same card, bigger; a channel with no logo gets its name on a coloured card.
+        LivePlate(channel.displayLogoUrl, 78.mpx, 46.mpx, radius = 10.mpx, name = name)
+        Text(name, style = stageText(16, 700).copy(lineHeight = 18.mpxSp), color = if (selected) a.accent else StageColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (channel.catchup) OwnTVIcon(OwnTVIcon.REWIND, if (selected) a.accent else StageColors.Dim, Modifier.padding(end = 8.mpx).size(20.mpx))
     }
 }
@@ -808,7 +828,7 @@ private fun GuideReviewRow(
             Text(
                 stringResource(R.string.common_percent, (s.score * 100).toInt()),
                 style = stageText(15, 800), color = LocalStagePalette.current.chipWarnText, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.background(LocalStagePalette.current.chipWarnFill, RoundedCornerShape(8.mpx))
+                modifier = Modifier.background(LocalStagePalette.current.chipWarnFill, tv.own.owntv.ui.theme.stageRounded(8.mpx))
 .padding(horizontal = 9.mpx, vertical = 4.mpx),
             )
         }
@@ -871,5 +891,22 @@ internal fun ReminderPrompt(
                 }
             }
         }
+    }
+}
+
+/** tcTV: one quick category tab over the guide (All, Favourites, each group). Selected = accent tint and text. */
+@Composable
+internal fun GuideTab(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val a = stageAccent
+    StageSurface(
+        onClick = onClick, radius = 22.mpx, focusStyle = StageFocus.FX, modifier = modifier.height(44.mpx),
+        idle = if (selected) Modifier.background(a.accent.copy(alpha = 0.16f), tv.own.owntv.ui.theme.stageRounded(22.mpx)) else Modifier,
+        contentAlignment = Alignment.Center,
+    ) { focused ->
+        Text(
+            label, style = stageText(17, if (selected || focused) 800 else 600),
+            color = if (selected) a.accent else if (focused) StageColors.Text else StageColors.Muted,
+            maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 16.mpx),
+        )
     }
 }

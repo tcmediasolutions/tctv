@@ -106,8 +106,8 @@ private fun AvatarTile(selected: Boolean, onClick: () -> Unit, focus: FocusReque
         modifier = (focus?.let { Modifier.focusRequester(it) } ?: Modifier).size(120.mpx),
         focusStyle = tv.own.owntv.ui.stage.StageFocus.FX,
         idle = Modifier
-            .background(StageColors.ControlFill, RoundedCornerShape(28.mpx))
-            .then(if (selected) Modifier.border(3.mpx, accent, RoundedCornerShape(28.mpx)) else Modifier),
+            .background(StageColors.ControlFill, tv.own.owntv.ui.theme.stageRounded(28.mpx))
+            .then(if (selected) Modifier.border(3.mpx, accent, tv.own.owntv.ui.theme.stageRounded(28.mpx)) else Modifier),
         contentAlignment = Alignment.Center,
     ) { content() }
 }

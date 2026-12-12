@@ -86,13 +86,58 @@ class SportsSettingsViewModel(
     fun setLeagueOrder(keys: List<String>) = update { c -> c.copy(leagues = keys + (c.leagues - keys.toSet())) }
 
     fun toggleTeam(team: FollowedTeam) = update { c ->
-        if (c.teams.any { it.key == team.key }) c.copy(teams = c.teams.filterNot { it.key == team.key }) else c.copy(teams = c.teams + team)
+        if (c.teams.any { it.same(team) }) c.copy(teams = c.teams.filterNot { it.same(team) }) else c.copy(teams = c.teams + team)
+    }
+
+    /** My teams, Left / Right on a team: whether it shows in the launcher's scores and whether Goal alerts count it. */
+    fun setTeamMode(team: FollowedTeam, onLauncher: Boolean, alerts: Boolean) = update { c ->
+        c.copy(teams = c.teams.map { if (it.same(team)) it.copy(onLauncher = onLauncher, alerts = alerts) else it })
     }
 
     fun suggestions(c: SportsConfig): List<SportsSuggestion> = SportsMemory.suggestions(c, c.followedLeagues())
 
-    /** The My teams search; its team lists are fetched once per page visit. */
+    // Checked core's SportsTeamSearch source directly (ahXN00/OwnTV_Core): it caches each league's
+    // teams individually and retries only the ones that failed after 30s, rather than discarding the
+    // whole index on one bad league -- strictly better than the hand-rolled all-or-nothing version this
+    // replaced. Also searches every league of each followed sport, not just the followed leagues
+    // themselves (e.g. following the NFL finds a college team too).
     private val teamSearch = SportsTeamSearch(source)
 
     suspend fun searchTeams(query: String): List<FollowedTeam> = teamSearch.search(config.value, query)
+
+    // "Pick your teams" (SportsTeamPicker): each league's whole team list, fetched once per screen.
+    private val leagueTeamLists = java.util.concurrent.ConcurrentHashMap<String, List<FollowedTeam>>()
+
+    suspend fun leagueTeams(key: String): List<FollowedTeam> {
+        leagueTeamLists[key]?.let { return it }
+        val league = tv.own.owntv.core.sports.SportsCatalog.league(key) ?: return emptyList()
+        val list = source.teams(league)
+            .map { FollowedTeam(league.sport, it.id, it.name, it.abbreviation, league.key, logoUrl = it.logoUrl) }
+            .distinctBy { it.key }
+            .sortedBy { it.name.lowercase(Locale.ROOT) }
+        if (list.isNotEmpty()) leagueTeamLists[key] = list
+        return list
+    }
+
+    /** The picker's OK: follow or stop following. A team whose league is not followed yet brings the league with it, so its games load. */
+    fun pickTeam(team: FollowedTeam) = update { c ->
+        if (c.teams.any { it.same(team) }) {
+            c.copy(teams = c.teams.filterNot { it.same(team) })
+        } else {
+            val key = team.league
+            val withLeague = if (key != null && !c.allSports && key !in c.leagues) c.copy(leagues = c.leagues + key) else c
+            withLeague.copy(teams = c.teams + team)
+        }
+    }
+
+    // Follows saved before leagues were recorded match every league of their sport. Where the team search
+    // finds exactly one team with that id and name, give the follow its league.
+    init { viewModelScope.launch { runCatching {
+        val pid = settings.activeProfileIdNow(); val c = settings.sportsConfig(pid).first()
+        // The same lookup gives a follow saved before crests were recorded its crest. The follow's own choices are kept.
+        val fixes = c.teams.filter { it.league == null || it.logoUrl == null }.mapNotNull { t ->
+            teamSearch.search(c, t.name).filter { it.key == t.key && it.league != null && (t.league == null || it.league == t.league) && it.name.equals(t.name, ignoreCase = true) }.singleOrNull()
+                ?.takeIf { it.league != t.league || it.logoUrl != t.logoUrl }?.let { t to t.copy(league = it.league, logoUrl = it.logoUrl ?: t.logoUrl) } }
+        if (fixes.isNotEmpty()) settings.updateSportsConfig(pid) { cur -> cur.copy(teams = cur.teams.map { t -> fixes.firstOrNull { it.first == t }?.second ?: t }) }
+    } } }
 }

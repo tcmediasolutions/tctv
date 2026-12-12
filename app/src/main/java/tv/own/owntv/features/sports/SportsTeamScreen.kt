@@ -107,7 +107,7 @@ internal fun SportsTeamScreen(
     val locale = LocalConfiguration.current.locales[0]
     val team = ref.team
     val followed = FollowedTeam(ref.league.sport, team.id, team.name, team.abbreviation, ref.league.key)
-    val inMyTeams = config.teams.any { it.key == followed.key }
+    val inMyTeams = config.teams.any { it.same(followed) }
     var resultsTab by remember(ref) { mutableStateOf(false) }
     val revealed = remember(ref) { mutableStateListOf<String>() }
     var menuFor by remember { mutableStateOf<Match?>(null) }
@@ -244,7 +244,7 @@ private fun InfoBox(title: String, content: @Composable () -> Unit) {
     val r = 24.mpx
     Column(
         Modifier.fillMaxWidth()
-            .background(Color(0xFF12181B).copy(alpha = 0.72f), RoundedCornerShape(r))
+            .background(Color(0xFF12181B).copy(alpha = 0.72f), tv.own.owntv.ui.theme.stageRounded(r))
             .drawBehind { drawInnerRing(Color.White.copy(alpha = 0.06f), 1.mpx.toPx(), r.toPx()) }
             .padding(horizontal = 24.mpx, vertical = 22.mpx),
     ) {
@@ -281,7 +281,7 @@ private fun OutcomeBadge(o: Outcome) {
         Outcome.D -> Triple(Color(0xFFA0AAA6).copy(alpha = 0.2f), Color(0xFFD3DAD7), R.string.sports_table_drawn)
         Outcome.L -> Triple(Color(0xFFE0574A).copy(alpha = 0.2f), Color(0xFFFF9A8F), R.string.sports_table_lost)
     }
-    Box(Modifier.size(28.mpx).background(bg, RoundedCornerShape(7.mpx)), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(28.mpx).background(bg, tv.own.owntv.ui.theme.stageRounded(7.mpx)), contentAlignment = Alignment.Center) {
         Text(stringResource(label), style = stageText(14, 800), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -298,7 +298,7 @@ private fun TeamMatchRow(m: Match, teamId: String, locale: Locale, isNext: Boole
     StageSurface(
         onClick = onClick, onLongClick = onHold, radius = 14.mpx,
         modifier = Modifier.fillMaxWidth().height(62.mpx),
-        idle = if (isNext) Modifier.background(accent.copy(alpha = 0.08f), RoundedCornerShape(14.mpx)).drawBehind { drawInnerRing(accent.copy(alpha = 0.35f), 1.mpx.toPx(), 14.mpx.toPx()) } else Modifier,
+        idle = if (isNext) Modifier.background(accent.copy(alpha = 0.08f), tv.own.owntv.ui.theme.stageRounded(14.mpx)).drawBehind { drawInnerRing(accent.copy(alpha = 0.35f), 1.mpx.toPx(), 14.mpx.toPx()) } else Modifier,
     ) { focused ->
         val text = if (focused) stageAccent.onAccent else StageColors.Text
         val muted = if (focused) stageAccent.onAccent else StageColors.Muted

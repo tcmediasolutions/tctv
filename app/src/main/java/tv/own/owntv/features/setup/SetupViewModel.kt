@@ -66,13 +66,28 @@ class SetupViewModel(
     private var pendingEpgSource: SourceEntity? = null
     private val _epgSync = MutableStateFlow<tv.own.owntv.features.settings.EpgSyncUi>(tv.own.owntv.features.settings.EpgSyncUi.Hidden)
     val epgSync: StateFlow<tv.own.owntv.features.settings.EpgSyncUi> = _epgSync.asStateFlow()
+    /** The guide finished syncing during setup: "All set!" stops offering to add one. */
+    private val _guideSynced = MutableStateFlow(false)
+    val guideSynced: StateFlow<Boolean> = _guideSynced.asStateFlow()
+
+    init {
+        // A guide already synced on this TV (another profile set it up) counts too: "All set!" then
+        // does not offer to add one "because a fresh install has none".
+        viewModelScope.launch {
+            val sources = runCatching { epgSourceStore.getAll() }.getOrDefault(emptyList())
+            if (sources.any { it.lastSyncAt != null && it.lastError == null }) _guideSynced.value = true
+        }
+    }
 
     private var importJob: Job? = null
 
     fun syncPendingEpg() {
         val src = pendingEpgSource ?: return
         viewModelScope.launch {
-            tv.own.owntv.features.settings.runSemiAutoEpgSync(src, epgRepository, epgSourceStore) { _epgSync.value = it }
+            tv.own.owntv.features.settings.runSemiAutoEpgSync(src, epgRepository, epgSourceStore) {
+                _epgSync.value = it
+                if (it is tv.own.owntv.features.settings.EpgSyncUi.Done) _guideSynced.value = true
+            }
         }
     }
 

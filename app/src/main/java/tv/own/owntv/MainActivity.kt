@@ -1,5 +1,9 @@
 package tv.own.owntv
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -115,9 +119,23 @@ open class MainActivity : ComponentActivity() {
         super.attachBaseContext(tv.own.owntv.core.i18n.AppLocale.wrap(newBase, tag))
     }
 
+    /** TC Launcher's games ticker (and match alerts) carry a match key: open that match's page in Sports. */
+    private fun openMatchExtra(intent: Intent?) {
+        val key = intent?.getStringExtra(tv.own.owntv.core.sports.MatchNotifications.EXTRA_MATCH_KEY) ?: return
+        intent.removeExtra(tv.own.owntv.core.sports.MatchNotifications.EXTRA_MATCH_KEY)
+        lifecycleScope.launch {
+            val koin = org.koin.core.context.GlobalContext.get()
+            val repo = koin.get<tv.own.owntv.core.sports.SportsRepository>()
+            val m = kotlinx.coroutines.withTimeoutOrNull(8_000) {
+                repo.observe(tv.own.owntv.core.sports.Demand.HomeRow).first { b -> b.matches.any { it.key == key } }.matches.first { it.key == key } } ?: return@launch
+            koin.get<tv.own.owntv.features.sports.SportsPlayback>().pendingMatch.value = m to null
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        openMatchExtra(intent)
         pendingDeepLink = LauncherDeepLink.parse(intent.data)
         Log.d(TAG, "onNewIntent deepLinkHost=${intent.data?.host} deepLinkType=${pendingDeepLink?.javaClass?.simpleName ?: "none"}")
     }
@@ -154,6 +172,21 @@ open class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         handOff.onActivityResumed()
+        tv.own.owntv.features.launcher.LauncherLook.init(this)
+        tv.own.owntv.features.launcher.LauncherLook.refresh(this)
+        tv.own.owntv.features.epg.EpgKeeperWorker.schedule(this)
+        seedBrandAccent()
+    }
+
+    /** tcTV starts on the tc orange (tcLauncher's Ember) instead of OwnTV's teal: once, and only if nothing was chosen yet. */
+    private fun seedBrandAccent() {
+        val p = getSharedPreferences("tctv_brand", MODE_PRIVATE)
+        if (p.getBoolean("accent_seeded", false)) return
+        lifecycleScope.launch {
+            val s = get<tv.own.owntv.core.settings.SettingsRepository>()
+            if (s.accent.first() == tv.own.owntv.core.theme.AccentColor.TEAL && s.customAccent.first().isBlank()) s.setCustomAccent(BRAND_ORANGE)
+            p.edit().putBoolean("accent_seeded", true).apply()
+        }
     }
 
     /** Every screen this activity opens (a trailer in YouTube, a system settings page) is a hand-off. */
@@ -199,6 +232,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        tv.own.owntv.ui.perf.TcPerf.init(this)
         // Must be installed BEFORE super.onCreate() per the library's contract. It also applies
         // postSplashScreenTheme (Theme.OwnTV), so the activity ends up in the same theme as before.
         val splash = installSplashScreen()
@@ -219,6 +253,7 @@ open class MainActivity : ComponentActivity() {
             // Then until the shell is on the start-up screen, so Home does not flash first.
             !startupSettled && now < readyAt + STARTUP_SETTLE_TIMEOUT_MS
         }
+        openMatchExtra(intent)
         pendingDeepLink = LauncherDeepLink.parse(intent.data)
         Log.d(TAG, "onCreate deepLinkHost=${intent.data?.host} deepLinkType=${pendingDeepLink?.javaClass?.simpleName ?: "none"}")
         val dbError = probeDatabase()
@@ -240,7 +275,15 @@ open class MainActivity : ComponentActivity() {
             return
         }
         Perf.stamp("db-probed") // main thread was blocked here: everything above is pre-composition
+        // Projectivy and tvQuickActions keep accessibility services on all the time, so Compose rebuilt
+        // and sent the whole screen's accessibility tree on every focus move (~3 s per 45 s of
+        // scrolling on an onn box, the biggest main-thread cost in Perfetto). Nobody uses a screen
+        // reader on these TVs, and D-pad focus does not depend on it, so the tree is hidden.
+        window.decorView.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         setContent {
+            // tcTV: no accessibility tree to maintain unless a screen reader is on (see SemanticsGate).
+            val semanticsGate = tv.own.owntv.ui.perf.rememberSemanticsGate()
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().then(semanticsGate)) {
             // First composition pass — splits "process start → Compose is running" from
             // "Compose is running → the destination's data arrived".
             // Deliberately a Unit-returning remember: the point is the side effect happening DURING
@@ -273,8 +316,15 @@ open class MainActivity : ComponentActivity() {
             val viewModel: ShellViewModel = koinViewModel()
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             val accent by viewModel.accent.collectAsStateWithLifecycle()
-            val customAccent by viewModel.customAccent.collectAsStateWithLifecycle()
-            val focusHighlight by viewModel.focusHighlight.collectAsStateWithLifecycle()
+            val ownAccent by viewModel.customAccent.collectAsStateWithLifecycle()
+            val ownFocusHighlight by viewModel.focusHighlight.collectAsStateWithLifecycle()
+            // Match tcLauncher: its colour, focus ring and wallpaper photo stand in for tcTV's own choices.
+            val matchOn by tv.own.owntv.features.launcher.LauncherLook.enabled.collectAsStateWithLifecycle()
+            val launcherLook by tv.own.owntv.features.launcher.LauncherLook.look.collectAsStateWithLifecycle()
+            val match = launcherLook?.takeIf { matchOn }
+            val customAccent = match?.accent?.takeIf { it.isNotBlank() } ?: ownAccent
+            val focusHighlight = match?.ring?.takeIf { it.isNotBlank() } ?: ownFocusHighlight
+            LaunchedEffect(match?.radius) { tv.own.owntv.ui.theme.CornerScale.fromLauncher(match?.radius) }
             val focusHighlightWidth by viewModel.focusHighlightWidth.collectAsStateWithLifecycle()
             val uiZoomPercent by viewModel.uiZoomPercent.collectAsStateWithLifecycle()
             val fontCustomization by viewModel.fontCustomization.collectAsStateWithLifecycle()
@@ -289,9 +339,16 @@ open class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            val bgImagePath by viewModel.bgImagePath.collectAsStateWithLifecycle()
+            val ownBgImagePath by viewModel.bgImagePath.collectAsStateWithLifecycle()
             val glassConfig by viewModel.glassConfig.collectAsStateWithLifecycle()
-            val background by viewModel.backgroundConfig.collectAsStateWithLifecycle()
+            val ownBackground by viewModel.backgroundConfig.collectAsStateWithLifecycle()
+            val matchWall = match?.wallFile
+            val bgImagePath = matchWall ?: ownBgImagePath
+            val background = if (matchWall == null) ownBackground else ownBackground.copy(
+                style = tv.own.owntv.core.theme.BackgroundStyle.PICTURE, imagePath = matchWall,
+                look = tv.own.owntv.core.theme.PictureLook.SOFT,
+                dimPct = maxOf(tv.own.owntv.core.theme.PictureLook.SOFT.dimPct, match?.dim ?: 0),
+                blurPct = tv.own.owntv.core.theme.PictureLook.SOFT.blurPct)
             val avatarId by viewModel.avatarId.collectAsStateWithLifecycle()
             val avatarPath by viewModel.avatarPath.collectAsStateWithLifecycle()
             val profileName by viewModel.profileName.collectAsStateWithLifecycle()
@@ -426,6 +483,10 @@ open class MainActivity : ComponentActivity() {
                     tv.own.owntv.core.i18n.LocalizedContent(localeStore) {
                     Box(
                         modifier = Modifier.fillMaxSize()
+                            // No accessibility tree below this point: always-on launcher accessibility
+                            // services (Projectivy, tvQuickActions) otherwise make Compose rebuild and
+                            // send it on every focus move. D-pad focus does not use semantics.
+                            .clearAndSetSemantics { }
                             // Solid base color first (fallback if no image / image fails to load).
                             .background(tv.own.owntv.ui.theme.LocalStagePalette.current.page)
                             .onGloballyPositioned {
@@ -518,7 +579,10 @@ open class MainActivity : ComponentActivity() {
                     } // end LocalizedContent
                 }
             }
+            }
         }
+        // tcTV: Compose skips its accessibility bookkeeping unless a screen reader is on (see SemanticsGate).
+        if (tv.own.owntv.ui.perf.TcPerf.on(tv.own.owntv.ui.perf.TcPerf.SEMANTICS_GATE)) tv.own.owntv.ui.perf.keepComposeAccessibilityQuiet(this)
     }
 }
 
@@ -527,3 +591,5 @@ open class MainActivity : ComponentActivity() {
 private fun BackgroundLayer(background: tv.own.owntv.core.theme.BackgroundConfig, blurred: BlurredBackdrop?) {
     tv.own.owntv.ui.components.BackgroundPicture(background, blurred, Modifier.fillMaxSize())
 }
+
+private const val BRAND_ORANGE = "#F97316"

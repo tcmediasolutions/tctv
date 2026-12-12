@@ -92,7 +92,7 @@ fun SubtitleOverlay(
             ),
             modifier = Modifier
                 .widthIn(max = 1100.dp * sizeScale)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(tv.own.owntv.ui.theme.stageRounded(8.dp))
                 .background(boxColor)
                 .padding(horizontal = 16.dp * sizeScale, vertical = 6.dp * sizeScale),
         )

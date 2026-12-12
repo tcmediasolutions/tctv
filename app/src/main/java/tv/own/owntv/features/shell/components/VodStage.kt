@@ -351,7 +351,7 @@ internal fun VodDetailsCard(info: VodTitleInfo?, hints: List<Pair<String, String
     Box(modifier.stageGlass(30.mpx).padding(20.mpx)) {
         if (info != null) {
             Column(Modifier.fillMaxSize().clipToBounds()) {
-                Box(Modifier.fillMaxWidth().height(290.mpx).clip(RoundedCornerShape(20.mpx)).background(Color.Black.copy(alpha = 0.3f))) {
+                Box(Modifier.fillMaxWidth().height(290.mpx).clip(tv.own.owntv.ui.theme.stageRounded(20.mpx)).background(Color.Black.copy(alpha = 0.3f))) {
                     val art = info.backdropUrl ?: info.posterUrl
                     if (!art.isNullOrBlank()) {
                         AsyncImage(
@@ -428,7 +428,7 @@ internal fun VodListRow(
     modifier: Modifier = Modifier,
 ) {
     StageRow(onClick = onClick, onLongClick = onLongClick, height = 118.mpx, horizontalPadding = 16.mpx, gap = 20.mpx, modifier = modifier.fillMaxWidth()) { focused ->
-        Box(Modifier.size(66.mpx, 99.mpx).clip(RoundedCornerShape(10.mpx)).background(StageColors.Ink.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(66.mpx, 99.mpx).clip(tv.own.owntv.ui.theme.stageRounded(10.mpx)).background(StageColors.Ink.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
             if (!posterUrl.isNullOrBlank()) {
                 AsyncImage(model = posterUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
@@ -564,7 +564,7 @@ internal fun VodOptionsMenu(
         StageMenuHeader(
             title = title, subtitle = subtitle,
             leading = {
-                Box(Modifier.size(artWidth, artHeight).clip(RoundedCornerShape(9.mpx)).background(StageColors.Ink.copy(alpha = 0.06f))) {
+                Box(Modifier.size(artWidth, artHeight).clip(tv.own.owntv.ui.theme.stageRounded(9.mpx)).background(StageColors.Ink.copy(alpha = 0.06f))) {
                     if (!posterUrl.isNullOrBlank()) AsyncImage(model = posterUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
             },

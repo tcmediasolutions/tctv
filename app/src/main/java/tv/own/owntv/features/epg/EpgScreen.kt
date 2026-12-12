@@ -1,5 +1,7 @@
 package tv.own.owntv.features.epg
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -270,7 +273,14 @@ fun EpgScreen(
 
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val rowListState = rememberLazyListState()
+    val rowListState = if (tv.own.owntv.ui.perf.TcPerf.on(tv.own.owntv.ui.perf.TcPerf.LIST_CACHE_WINDOW)) {
+        // tcTV: rows just past the edge are composed and measured in idle time between D-pad steps (and the
+        // ones just left are kept), so a step only moves the list instead of building a row inside the frame.
+        @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+        androidx.compose.foundation.lazy.rememberLazyListState(
+            cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(aheadFraction = 0.6f, behindFraction = 0.3f),
+        )
+    } else androidx.compose.foundation.lazy.rememberLazyListState()
 
     // --- The time axis: one scroll position shared by the ruler, the now-line and every row. ----------
     val ppm = with(density) { GuideGridDefaults.PxPerMin.toPx() }
@@ -306,7 +316,23 @@ fun EpgScreen(
     // from the target, and the newest press cancels the step still in flight.
     var stepTarget by remember { mutableStateOf<Int?>(null) }
     var stepJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // tcTV: while ▲▼ repeats (a held key, or quick taps) the rows the focus is not on draw their cells
+    // without text — laying out and drawing programme text is most of a scroll frame on these boxes —
+    // and fill in as soon as the steps stop. Read only while drawing, so switching costs no recomposition.
+    val fastScroll = remember { mutableStateOf(false) }
+    var lastStepAt by remember { mutableStateOf(0L) }
+    var fastJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val liteDraw: () -> Boolean = remember { { fastScroll.value } }
+    // tcTV: true while a single press glides the list; the top area waits for the glide, so the two don't
+    // share the same frames.
+    val tapGliding = remember { mutableStateOf(false) }
     fun stepTo(i: Int) {
+        val stepAt = android.os.SystemClock.uptimeMillis()
+        val inRun = stepAt - lastStepAt < GUIDE_FAST_STEP_MS
+        if (inRun && tv.own.owntv.ui.perf.TcPerf.on(tv.own.owntv.ui.perf.TcPerf.GUIDE_LITE_SCROLL)) fastScroll.value = true
+        lastStepAt = stepAt
+        fastJob?.cancel()
+        fastJob = scope.launch { delay(GUIDE_SETTLE_MS); fastScroll.value = false }
         stepTarget = i
         stepJob?.cancel()
         stepJob = scope.launch {
@@ -318,6 +344,23 @@ fun EpgScreen(
                 row.offset - step < info.viewportStartOffset -> row.offset - step - info.viewportStartOffset
                 row.offset + row.size + step > info.viewportEndOffset -> row.offset + row.size + step - info.viewportEndOffset
                 else -> 0f
+            }
+            // tcTV: a single press — not a run — moves the highlight at once and glides the list the one row,
+            // the way TiviMate's guide feels; a run keeps the instant jump, so a held key still outruns it.
+            if (!inRun && row != null && tv.own.owntv.ui.perf.TcPerf.on(tv.own.owntv.ui.perf.TcPerf.GUIDE_TAP_SLIDE)) {
+                guideManualScroll = true
+                tapGliding.value = true
+                try {
+                    runCatching { rowFocus(i).requestFocus() }
+                    if (delta != 0f) runCatching {
+                        rowListState.animateScrollBy(delta, androidx.compose.animation.core.tween(GUIDE_SLIDE_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    }
+                } finally {
+                    guideManualScroll = false
+                    tapGliding.value = false
+                }
+                stepTarget = null
+                return@launch
             }
             if (delta != 0f) runCatching { rowListState.scrollBy(delta) }
             if (rowListState.layoutInfo.visibleItemsInfo.none { it.index == i }) runCatching { rowListState.scrollToItem(i) }
@@ -457,7 +500,20 @@ fun EpgScreen(
     val (entries, groupsHeading) = liveCategoryEntries(railItems, emptyMap())
     val categoryEntry = entries.firstOrNull { it.item.key == (categoryKey ?: LiveKey.All) }
     val categoryLabel = categoryEntry?.label ?: stringResource(R.string.content_category_all_channels)
+    val guideMeasurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 512)
     val prefix = categoryLabel.takeIf { categoryKey is LiveKey.Folder || categoryKey is LiveKey.Custom }
+    /** tcTV: the quick tabs over the guide pick a category the same way the category sheet does. */
+    fun pickCategory(key: LiveKey) {
+        if (liveMode) liveVm.select(key) else { vm.selectCategoryFilter(key); if (followsLive) liveVm.select(key) }
+        focusedRow = 0
+        scope.launch { runCatching { rowListState.scrollToItem(0) } }
+    }
+    // All, Favourites, then each group, with list numbering ("1. Local Channels") taken off.
+    val quickTabs = entries.filter { e -> !e.item.locked && (e.item.key == LiveKey.All || e.item.key == LiveKey.Favorites || e.item.key is LiveKey.Folder) }
+        .map { e -> e.item.key to e.label.replace(Regex("^\\s*\\d+[.)]\\s*"), "") }
+    GuideGroupTint.byCategory = remember(entries) {
+        entries.mapNotNull { e -> (e.item.key as? LiveKey.Folder)?.let { f -> kindColor(e.label)?.let { f.id to it } } }.toMap()
+    }
     fun rowName(ch: ChannelEntity): String {
         val name = ProviderTags.parse(ch.name).name
         val rest = prefix?.let { p -> name.takeIf { it.startsWith("$p ", ignoreCase = true) }?.substring(p.length)?.trim() }
@@ -511,7 +567,17 @@ fun EpgScreen(
         val timelineW = screenW - fx(48) - labelW - fx(64)
         LaunchedEffect(timelineW) { timelinePx = with(density) { timelineW.roundToPx() } }
 
-        val top = selected ?: state.channels.getOrNull(focusedRow)?.let { ch -> ch to programmeAt(vm.cachedProgrammes(ch), liveNow) }
+        // tcTV: the top area follows the cursor, but not during a run of ▲▼: re-laying out its title and
+        // synopsis (and reading the full programme) on every step cost each scroll frame. It catches up as
+        // soon as the run ends. Read through snapshotFlow, so a step doesn't recompose this whole screen.
+        var headerSelected by remember { mutableStateOf(selected) }
+        LaunchedEffect(Unit) {
+            val defer = tv.own.owntv.ui.perf.TcPerf.on(tv.own.owntv.ui.perf.TcPerf.GUIDE_DEFER_HEADER)
+            androidx.compose.runtime.snapshotFlow { selected to (fastScroll.value || tapGliding.value) }.collect { (s, fast) ->
+                if (!fast || !defer) headerSelected = s
+            }
+        }
+        val top = headerSelected ?: state.channels.getOrNull(focusedRow)?.let { ch -> ch to programmeAt(vm.cachedProgrammes(ch), liveNow) }
         val topChannel = top?.first
         val topProgramme = top?.second
         val full by produceState<EpgProgrammeEntity?>(null, topProgramme?.id) {
@@ -535,11 +601,19 @@ fun EpgScreen(
         Box(Modifier.weight(1f).fillMaxHeight()) {
             if (topChannel != null) {
                 val chName = ProviderTags.parse(topChannel.name).name
+                // tcTV: for what's on now, how far in it is, the time left and what comes next.
+                val onNow = shown?.takeIf { liveNow in it.startMs until it.stopMs }
+                val nextUp = onNow?.let { cur -> vm.cachedProgrammes(topChannel)?.firstOrNull { it.startMs >= cur.stopMs } }
+                val fmt = tv.own.owntv.ui.format.rememberSystemTimeFormatter()
                 GuideProgrammeBlock(
                     eyebrow = shown?.let { programmeEyebrow(it, chName, liveNow) },
                     title = shown?.title ?: chName,
-                    details = if (shown == null) stringResource(R.string.content_epg_no_programme) else programmeDetailsLine(shown),
+                    details = if (shown == null) stringResource(R.string.tctv_epg_no_listings) else programmeDetailsLine(shown),
                     synopsis = shown?.description,
+                    progress = onNow?.let { ((liveNow - it.startMs).toFloat() / (it.stopMs - it.startMs).coerceAtLeast(1)) },
+                    left = onNow?.let { tv.own.owntv.features.home.timeLeftText(((it.stopMs - liveNow).coerceAtLeast(0) + 59_999) / 60_000) },
+                    next = nextUp?.let { stringResource(R.string.tctv_epg_next, fmt(it.startMs), it.title) },
+                    live = onNow?.let { guideLooksLive(it) } == true,
                     modifier = Modifier.padding(start = 46.mpx, top = 76.mpx).widthIn(max = 1080.mpx),
                 )
             }
@@ -567,8 +641,17 @@ fun EpgScreen(
                 modifier = Modifier.focusRequester(dayTool),
             )
             StageTool(text = stringResource(R.string.content_epg_now_short), icon = OwnTVIcon.NOW, onClick = { showTime(System.currentTimeMillis()); cursorTime = System.currentTimeMillis() })
+            // tcTV: quick category tabs; the list button after them still opens every category.
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.mpx), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                quickTabs.forEach { (key, label) ->
+                    GuideTab(label, selected = (categoryKey ?: LiveKey.All) == key, onClick = { pickCategory(key) })
+                }
+            }
             StageTool(
-                text = null, icon = OwnTVIcon.LIST, value = categoryLabel, valueAccent = true, trailingIcon = OwnTVIcon.CHEVRON_DOWN,
+                text = null, icon = OwnTVIcon.LIST, value = null, trailingIcon = OwnTVIcon.CHEVRON_DOWN,
                 onClick = { sheetOpen = true },
                 modifier = Modifier.focusRequester(categoryTool).widthIn(max = 380.mpx),
             )
@@ -591,7 +674,6 @@ fun EpgScreen(
                 StageTool(text = null, icon = OwnTVIcon.SEARCH, onClick = { searchOpen = true })
             }
             if (liveMode) StageTool(text = stringResource(R.string.content_live_list_view), icon = OwnTVIcon.LIST, onClick = onListView)
-            Spacer(Modifier.weight(1f))
             matchSummary?.takeIf { review.isEmpty() }?.let {
                 Text(
                     epgMatchSummaryText(it), style = stageText(16, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -635,7 +717,10 @@ fun EpgScreen(
                         windowStart = state.windowStart, windowEnd = state.windowEnd, now = liveNow, scrollPx = readScrollPx,
                         modifier = Modifier.padding(start = gx).width(timelineW).height(40.mpx),
                     )
-                    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides edgeScrollSpec) {
+                    CompositionLocalProvider(
+                        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides guideScrollSpec,
+                        LocalGuideTextMeasurer provides guideMeasurer,
+                    ) {
                         LazyColumn(
                             state = rowListState,
                             modifier = Modifier
@@ -658,7 +743,8 @@ fun EpgScreen(
                                 GuideRow(
                                     vm = vm,
                                     channel = channel,
-                                    name = rowName(channel),
+                                    // ProviderTags.parse is a regex pass: once per channel, not on every step.
+                                    name = remember(channel.name, prefix) { rowName(channel) },
                                     dot = playlistMarks[channel.sourceId]?.shownColor,
                                     labelWidth = labelW,
                                     numberWidth = numberWidth,
@@ -667,6 +753,7 @@ fun EpgScreen(
                                     now = liveNow,
                                     scrollPx = readScrollPx,
                                     focusRequester = rowFocus(index),
+                                    liteDraw = liteDraw,
                                     selectedRow = focus.selectedRow,
                                     cursorTime = focus.cursorTime,
                                     cellMode = focus.cellMode,
@@ -894,6 +981,8 @@ private fun GuideRow(
     now: Long,
     scrollPx: () -> Int,
     focusRequester: FocusRequester,
+    /** tcTV: true while the user is stepping quickly — see `fastScroll` in [EpgScreen]. */
+    liteDraw: () -> Boolean,
     selectedRow: Boolean,
     cursorTime: Long,
     cellMode: Boolean,
@@ -976,6 +1065,9 @@ private fun GuideRow(
                     recordingStarts = recordingStarts,
                     reminderStarts = reminderStarts,
                     scrollPx = scrollPx,
+                    rowTint = channel.categoryId?.let { GuideGroupTint.byCategory[it] },
+                    // The row the focus is on always draws in full.
+                    liteDraw = if (focused) NeverLite else liteDraw,
                 )
             }
         }
@@ -1022,4 +1114,20 @@ private fun GuideKeyHints(cellMode: Boolean) {
         )
     }
     tv.own.owntv.ui.stage.StageKeyHints(hints)
+}
+
+/** tcTV: a step this soon after the last one counts as a run (key repeat is ~50–170 ms; deliberate taps are slower). */
+private const val GUIDE_FAST_STEP_MS = 220L
+/** tcTV: how long after the last step a run ends and the rows fill in. */
+private const val GUIDE_SETTLE_MS = 180L
+private val NeverLite: () -> Boolean = { false }
+
+/** tcTV: how long a single ▲▼ press glides the guide. */
+private const val GUIDE_SLIDE_MS = 150
+/** tcTV: true while a single press glides the list itself, so focus moving doesn't start a second scroll. */
+@Volatile private var guideManualScroll = false
+/** [edgeScrollSpec], except while [guideManualScroll]: the press has already scrolled. */
+private val guideScrollSpec = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        if (guideManualScroll) 0f else edgeScrollSpec.calculateScrollDistance(offset, size, containerSize)
 }

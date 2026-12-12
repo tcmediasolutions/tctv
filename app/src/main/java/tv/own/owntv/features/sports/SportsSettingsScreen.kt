@@ -138,7 +138,7 @@ private fun Row(icon: OwnTVIcon, title: String, desc: String?, value: SettingVal
 }
 
 /** Rows on the main page (the "N settings" beside its title): 5 + 6 + 3 + 2 + 5. */
-private const val MAIN_ROWS = 21
+private const val MAIN_ROWS = 22
 
 /** The main page: What to show · Watching · While watching · Channels · Data. */
 @Composable
@@ -147,7 +147,7 @@ private fun MainRows(vm: SportsSettingsViewModel, c: SportsConfig, shown: Boolea
     val leagues = c.leagues
     val sports = SportsCatalog.sports.filter { s -> leagues.any { SportsCatalog.league(it)?.sport == s } }
 
-    StageSettingsHeading(stringResource(R.string.sports_settings_what), 5, first = true)
+    StageSettingsHeading(stringResource(R.string.sports_settings_what), 7, first = true)
     Row(OwnTVIcon.TILES, stringResource(R.string.sports_show_in_menu), stringResource(R.string.sports_show_in_menu_description), SettingValue.Switch(shown)) { vm.setShownInMenu(!shown) }
     Row(
         OwnTVIcon.LAYERS, stringResource(R.string.sports_leagues),
@@ -159,6 +159,13 @@ private fun MainRows(vm: SportsSettingsViewModel, c: SportsConfig, shown: Boolea
     Row(OwnTVIcon.TILES, stringResource(R.string.sports_sport_buttons), stringResource(R.string.sports_sport_buttons_description),
         SettingValue.Segmented(buttons, if (c.allSports) 1 else 0), onStep = toggleAll) { toggleAll(1) }
     Row(OwnTVIcon.STAR, stringResource(R.string.sports_my_teams), c.teams.joinToString(", ") { it.name }.ifBlank { null }, SettingValue.Opens(c.teams.size.toString())) { open(SportsSettingsPage.TEAMS) }
+    // tcTV: Top 25 (college) and top 4 seeds (NFL, NBA) count as My teams while on; off by default (TopTeams).
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    remember { TopTeams.init(ctx) }
+    val top25 by TopTeams.top25.collectAsStateWithLifecycle()
+    val seeds by TopTeams.seeds.collectAsStateWithLifecycle()
+    Row(OwnTVIcon.STAR, stringResource(R.string.tctv_top25_title), stringResource(R.string.tctv_top25_desc), SettingValue.Switch(top25)) { TopTeams.setTop25(ctx, !top25) }
+    Row(OwnTVIcon.STAR, stringResource(R.string.tctv_seeds_title), stringResource(R.string.tctv_seeds_desc), SettingValue.Switch(seeds)) { TopTeams.setSeeds(ctx, !seeds) }
     Row(OwnTVIcon.EYE_OFF, stringResource(R.string.sports_spoiler_free), stringResource(R.string.sports_spoiler_free_description), SettingValue.Switch(c.spoilerFree)) {
         vm.update { it.copy(spoilerFree = !it.spoilerFree) }
     }
@@ -185,7 +192,13 @@ private fun MainRows(vm: SportsSettingsViewModel, c: SportsConfig, shown: Boolea
         vm.update { it.copy(strictFilter = !it.strictFilter) }
     }
 
-    StageSettingsHeading(stringResource(R.string.sports_settings_while_watching), 3)
+    StageSettingsHeading(stringResource(R.string.sports_settings_while_watching), 4)
+    val tapCtx = androidx.compose.ui.platform.LocalContext.current
+    var tapMode by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(TapMode.get(tapCtx)) }
+    val tapLabels = listOf(stringResource(R.string.tctv_tap_mode_off), stringResource(R.string.tctv_tap_mode_preview), stringResource(R.string.tctv_tap_mode_full))
+    val stepTap: (Int) -> Unit = { d -> tapMode = TapMode.entries[(tapMode.ordinal + d).mod(TapMode.entries.size)]; TapMode.set(tapCtx, tapMode) }
+    Row(OwnTVIcon.LIVE_TV, stringResource(R.string.tctv_tap_mode_title), stringResource(R.string.tctv_tap_mode_description),
+        SettingValue.Stepper(tapLabels[tapMode.ordinal]), onStep = stepTap) { stepTap(1) }
     Row(OwnTVIcon.LIVE_TV, stringResource(R.string.sports_score_info_bar), stringResource(R.string.sports_score_info_bar_description), SettingValue.Switch(c.scoreInInfoBar)) {
         vm.update { it.copy(scoreInInfoBar = !it.scoreInInfoBar) }
     }
@@ -435,26 +448,33 @@ private fun TeamRows(vm: SportsSettingsViewModel, c: SportsConfig, onOpenTeam: (
     )
     val found by produceState(emptyList<FollowedTeam>(), query) { value = vm.searchTeams(query) }
     found.forEach { t ->
-        val on = c.teams.any { it.key == t.key }
+        val on = c.teams.any { it.same(t) }
         Row(OwnTVIcon.STAR, t.name, (t.leagueName ?: sportLabel(t.sport)), SettingValue.Switch(on)) { vm.toggleTeam(t) }
     }
     if (c.teams.isNotEmpty()) {
-        StageSettingsHeading(stringResource(R.string.sports_my_teams), c.teams.size)
         val holdOk = stringResource(R.string.content_key_hold_ok)
         val unfollow = stringResource(R.string.sports_hint_follow_unfollow)
         val pageHint = stringResource(R.string.common_ok) to stringResource(R.string.sports_team_page)
-        c.teams.forEach { t ->
-            // A team with a page: OK opens it, Hold OK stops following. Athletes have none: OK stops following.
-            if (hasTeamPages(t.sport)) {
-                val value = SettingValue.Opens(stringResource(R.string.sports_team_page))
+        val modeHelp = stringResource(R.string.sports_team_mode_help)
+        // Grouped by league (the sport's name where the league is not known), in the order the teams were followed.
+        val groups = LinkedHashMap<String, MutableList<FollowedTeam>>()
+        c.teams.forEach { t -> groups.getOrPut(t.leagueName ?: sportLabel(t.sport)) { mutableListOf() }.add(t) }
+        groups.forEach { (group, teams) ->
+            StageSettingsHeading(group, teams.size)
+            teams.forEach { t ->
+                // Left and Right choose where the team shows up; OK opens its page (athletes have none: OK changes it too); Hold OK stops following.
+                val mode = if (t.onLauncher) (if (t.alerts) 0 else 1) else (if (t.alerts) 2 else 3)
+                val value = SettingValue.Stepper(stringResource(when (mode) { 0 -> R.string.sports_team_mode_both; 1 -> R.string.sports_team_mode_scores; 2 -> R.string.sports_team_mode_alerts; else -> R.string.sports_team_mode_none }))
+                fun step(d: Int) { val m = (mode + d + 4) % 4; vm.setTeamMode(t, onLauncher = m == 0 || m == 1, alerts = m == 0 || m == 2) }
+                val pages = hasTeamPages(t.sport)
                 StageSettingRow(
-                    icon = OwnTVIcon.STAR, title = t.name, desc = (t.leagueName ?: sportLabel(t.sport)), value = value,
-                    onClick = { onOpenTeam(t) },
+                    icon = OwnTVIcon.STAR, title = t.name, desc = null, value = value,
+                    onClick = { if (pages) onOpenTeam(t) else step(1) },
                     onLongClick = { vm.toggleTeam(t) },
-                    help = settingHelp(null, t.name, (t.leagueName ?: sportLabel(t.sport)), value, pinnable = false).copy(hints = listOf(pageHint, holdOk to unfollow)),
+                    onStep = { step(it) },
+                    help = settingHelp(null, t.name, modeHelp, value, pinnable = false).copy(hints = if (pages) listOf(pageHint, holdOk to unfollow) else listOf(holdOk to unfollow)),
+                    leading = { Crest(tv.own.owntv.core.sports.model.Team(id = t.id, name = t.name, abbreviation = t.abbreviation, logoUrl = t.logoUrl), 40) },
                 )
-            } else {
-                Row(OwnTVIcon.STAR, t.name, (t.leagueName ?: sportLabel(t.sport)), SettingValue.Switch(true)) { vm.toggleTeam(t) }
             }
         }
     }

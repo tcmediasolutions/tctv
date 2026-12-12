@@ -95,7 +95,7 @@ fun MiniPlayer(
 
         // The window itself is the focus indicator: an accent rim the moment it holds focus.
         if (focused) {
-            Box(Modifier.matchParentSize().border(2.dp, accent, RoundedCornerShape(14.dp)))
+            Box(Modifier.matchParentSize().border(2.dp, accent, tv.own.owntv.ui.theme.stageRounded(14.dp)))
         }
 
         // Progress along the TOP edge — the bottom belongs to the pill and its shadow. Live streams

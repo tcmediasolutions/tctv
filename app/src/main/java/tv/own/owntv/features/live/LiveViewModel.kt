@@ -431,6 +431,23 @@ class LiveViewModel(
     /** The channel the player is on: during a mini-player browse, the one playing, not the one highlighted. */
     val playingChannel: ChannelEntity? get() = miniPlaying ?: _previewChannel.value
 
+    /** What is on [ch] right now, for the Home Assistant webhook (features/homeassistant). */
+    suspend fun nowPlayingSnapshot(ch: ChannelEntity): tv.own.owntv.features.homeassistant.NowPlaying {
+        val nn = epgReader.nowNext(ch, custom.value, epgOffset.value)
+        val now = nn?.now
+        return tv.own.owntv.features.homeassistant.NowPlaying(
+            channel = ch.name,
+            channelNumber = ch.number?.toString(),
+            tvgId = ch.epgChannelId?.takeIf { it.isNotBlank() },
+            logo = ch.displayLogoUrl?.takeIf { it.startsWith("http") },
+            program = now?.title?.takeIf { it.isNotBlank() },
+            category = nn?.nowDetails?.categoryList?.firstOrNull()?.takeIf { it.isNotBlank() },
+            startMs = now?.startMs,
+            endMs = now?.stopMs,
+            description = now?.description?.takeIf { it.isNotBlank() },
+        )
+    }
+
     /** The shell's player mode: [mini] while the mini player is up, [open] while any player is. */
     fun onPlayerMode(mini: Boolean, open: Boolean) {
         miniOpen = mini
@@ -1199,6 +1216,9 @@ class LiveViewModel(
             // A handover re-opens the channel at its live edge: the rewind is over.
             backToLiveEdge = { clearTimeshift() },
             downloadHolds = downloadWatchGuard::holdsOnlyStream,
+            // tcTV: Settings → Preload the next channel keeps a short copy even with timeshift off.
+            preloadOn = { ZapPreload.on(appContext) },
+            preloadBlocked = { ZapPreload.block(appContext, it) },
         ),
     )
 
@@ -1580,7 +1600,23 @@ class LiveViewModel(
     /** Zap to the neighbouring channel ([delta] = +1 down / -1 up) — see [LiveZapList.next] for how
      *  the target is chosen. [ensurePlaying], reached through [zapTo], cancels any pending rebuild. */
     fun zap(delta: Int) {
+        if (delta != 0) zapDirection = if (delta > 0) 1 else -1
         zapList.next(delta)?.let { zapTo(it) }
+    }
+
+    /** tcTV: which way CH± last went, so the preload guesses the next press. */
+    private var zapDirection = 1
+    private var preloadPlanJob: Job? = null
+
+    /** tcTV: once [playing] has played a moment, start the channel the next CH± lands on (see [ZapPreload]). */
+    private fun planPreload(playing: ChannelEntity) {
+        preloadPlanJob?.cancel()
+        if (!ZapPreload.on(appContext)) return
+        preloadPlanJob = viewModelScope.launch {
+            delay(ZapPreload.SETTLE_MS)
+            if (playingChannel?.id != playing.id) return@launch
+            zapList.peek(zapDirection)?.takeUnless { ZapPreload.isBlocked(appContext, it.sourceId) }?.let { live.preload(it) }
+        }
     }
 
     /** When the last CH+/- press moved the channel (elapsedRealtime); null before the first. */
@@ -1857,6 +1893,7 @@ class LiveViewModel(
         // Core routes it (DRM, the pin, a learned panel refusal, the playlist, the setting), arms the
         // ladder and starts the engine — the same code the phone runs.
         live.start(channel, getSource(channel.sourceId))
+        planPreload(channel)
         recordLiveHistory(channel)
     }
 

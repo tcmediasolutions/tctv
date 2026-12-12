@@ -46,11 +46,17 @@
          is needed. From Android 11 the app can only see that recogniser if it names the action here;
          without it Search would hide the microphone even where one exists. -->
     <queries>
+        <!-- TCtv's Movies & Shows tile opens NuvioTV (GitHub build or Play build). -->
+        <package android:name="com.nuvio.tv" />
+        <package android:name="com.nuvio.app" />
+        <!-- tcTV reads tcLauncher's look (colour, focus ring, wallpaper) to match it. -->
+        <package android:name="app.tclauncher" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
     </queries>
 
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <application
         android:name=".OwnTVApp"
         android:allowBackup="false"
@@ -77,6 +83,11 @@
         </provider>
 
         <!-- Disable WorkManager default auto-init; OwnTVApp provides Configuration. -->
+        <!-- Read-only "Continue in TCtv" row for TC Launcher (the tcLauncher home screen). -->
+        <provider
+            android:name=".features.launcher.TcLauncherFeedProvider"
+            android:authorities="${applicationId}.tclauncher"
+            android:exported="true" />
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
@@ -346,6 +357,17 @@
         <!-- Auto start (AutoStart.kt). Both run in the bare :autostart process, where OwnTVApp starts
              nothing, so the wake listener does not keep the whole app in memory. The receiver is
              exported because these are system broadcasts; the service is not. -->
+        <!-- adb-only whole-app copy between TVs (AdbSyncReceiver.kt). DUMP = only the shell user can send. -->
+        <receiver
+            android:name=".features.adbsync.AdbSyncReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="tv.own.owntv.SYNC_EXPORT" />
+                <action android:name="tv.own.owntv.SYNC_IMPORT" />
+                <action android:name="tv.own.owntv.SYNC_MODE" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".features.autostart.AutoStartReceiver"
             android:process=":autostart"
@@ -365,6 +387,8 @@
                 android:value="Listens for the screen turning on so the app can open when the TV wakes from sleep, a setting the user turns on." />
         </service>
 
+        <!-- Lets `simpleperf` / Perfetto profile a release build from adb, to chase slow frames. -->
+        <profileable android:shell="true" tools:targetApi="29" />
     </application>
 
 </manifest>

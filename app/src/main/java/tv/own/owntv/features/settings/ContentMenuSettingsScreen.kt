@@ -256,7 +256,7 @@ private fun ArrangeMenuRow(
         radius = 14.mpx,
         focusStyle = tv.own.owntv.ui.stage.StageFocus.FX,
         // The action being carried stays lit, focused or not.
-        idle = if (picked) Modifier.background(a.accent.copy(alpha = 0.22f), RoundedCornerShape(14.mpx)) else Modifier,
+        idle = if (picked) Modifier.background(a.accent.copy(alpha = 0.22f), tv.own.owntv.ui.theme.stageRounded(14.mpx)) else Modifier,
         modifier = modifier.fillMaxWidth().height(50.mpx),
     ) { focused ->
         Row(Modifier.padding(horizontal = 14.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {

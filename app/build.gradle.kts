@@ -43,8 +43,11 @@ android {
         if (f.isFile) f.inputStream().use { load(it) }
     }
 
+    // Public beta (-Ptctv.beta=true): our own app ID so it installs next to OwnTV or a home build, and nothing
+    // that points at a home network (Home Assistant webhook) is baked in.
+    val tctvBeta = providers.gradleProperty("tctv.beta").orNull == "true"
     defaultConfig {
-        applicationId = "tv.own.owntv"
+        applicationId = if (tctvBeta) "app.tclauncher.tv" else "tv.own.owntv"
         minSdk = 26
         targetSdk = 36
         // CI injects these from the git tag (see .github/workflows/android.yml) so releases never
@@ -89,6 +92,13 @@ android {
             ?: localSigningProps.getProperty("owntv.edgeKey")
             ?: ""
         buildConfigField("String", "TMDB_EDGE_KEY", "\"${edgeKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+
+        // Home Assistant "now playing" webhook (see features/homeassistant). Blank disables it. Set with
+        // the HA_WEBHOOK_URL env var or the `owntv.haWebhookUrl` Gradle property; blank (off) by default.
+        val haWebhook = System.getenv("HA_WEBHOOK_URL")
+            ?: providers.gradleProperty("owntv.haWebhookUrl").orNull
+            ?: ""
+        buildConfigField("String", "HA_WEBHOOK_URL", "\"${haWebhook.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -164,8 +174,10 @@ android {
         release {
             // Stable AGP release optimization API. Keep both code and resource shrinking enabled;
             // the optimized default rules are extended by OwnTV's project-specific keep rules.
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // -Powntv.quick=true: same signing, no R8 — a ~10-minute test build that installs over the real one.
+            val quick = (project.findProperty("owntv.quick") as String?) == "true"
+            isMinifyEnabled = !quick
+            isShrinkResources = !quick
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

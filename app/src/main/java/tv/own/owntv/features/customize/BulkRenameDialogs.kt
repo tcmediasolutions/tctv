@@ -356,7 +356,7 @@ private fun BulkReviewDialog(session: BulkRenameSession) {
                    ) {
                        itemsIndexed(rows, key = { _, r -> r.key }) { index, r ->
                            Row(
-                               Modifier.fillMaxWidth().clip(RoundedCornerShape(16.mpx)).background(StageColors.ControlFill).padding(horizontal = 18.mpx, vertical = 10.mpx),
+                               Modifier.fillMaxWidth().clip(tv.own.owntv.ui.theme.stageRounded(16.mpx)).background(StageColors.ControlFill).padding(horizontal = 18.mpx, vertical = 10.mpx),
                                verticalAlignment = Alignment.CenterVertically,
                                horizontalArrangement = Arrangement.spacedBy(10.mpx),
                            ) {

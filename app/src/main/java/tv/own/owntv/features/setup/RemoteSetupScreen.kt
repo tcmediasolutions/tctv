@@ -13,7 +13,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,8 +64,36 @@ fun RemoteSetupScreen(
     modifier: Modifier = Modifier,
     parents: List<String> = listOf(stringResource(R.string.setup_add_source)),
     note: String = stringResource(R.string.settings_remote_details_note),
+    /** tcTV: also take the playlist through tclauncher.app (any network). Off when editing a playlist. */
+    cloud: Boolean = true,
 ) {
     val rowsFocus = remember { FocusRequester() }
+    val companion: tv.own.owntv.core.companion.CompanionController = org.koin.compose.koinInject()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var cloudSession by remember { androidx.compose.runtime.mutableStateOf<CloudRemote.Session?>(null) }
+    if (cloud) LaunchedEffect(Unit) {
+        val tvName = android.provider.Settings.Global.getString(context.contentResolver, android.provider.Settings.Global.DEVICE_NAME).orEmpty()
+        while (true) {
+            val s = try { CloudRemote.start(tvName) } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                kotlinx.coroutines.delay(15_000); continue
+            }
+            cloudSession = s
+            var seq = 0
+            while (System.currentTimeMillis() < s.expires) {
+                val (n, payload) = try { CloudRemote.next(s, seq) } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    if (e is CloudRemote.Gone) break
+                    kotlinx.coroutines.delay(3_000); continue
+                }
+                seq = n
+                // Hands off like a LAN submission: the payloads collector below navigates to the pre-filled form.
+                if (payload != null) { CloudRemote.end(s); cloudSession = null; companion.deliver(payload); return@LaunchedEffect }
+            }
+            CloudRemote.end(s); cloudSession = null
+        }
+    }
+    DisposableEffect(Unit) { onDispose { cloudSession?.let(CloudRemote::end) } }
     LaunchedEffect(Unit) {
         if (state == CompanionServerState.Idle) onStartListener(CompanionLink.DEFAULT_PORT)
         runCatching { rowsFocus.requestFocus() }
@@ -78,7 +108,7 @@ fun RemoteSetupScreen(
         text = note,
         hints = listOf(stringResource(R.string.common_back) to stringResource(R.string.settings_key_stop_back)),
     )
-    val panel: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = { RemotePanel(state) }
+    val panel: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = { RemotePanel(state, cloudSession) }
     StageFullPage(
         parents = parents,
         title = stringResource(R.string.setup_from_phone),
@@ -119,12 +149,32 @@ fun RemoteSetupScreen(
 
 /** The panel: SCAN WITH YOUR PHONE, the QR beside "or open" + the address + the PIN, then the note. */
 @Composable
-private fun RemotePanel(state: CompanionServerState) {
+private fun RemotePanel(state: CompanionServerState, cloud: CloudRemote.Session? = null) {
     SettingPanelHeading(stringResource(R.string.settings_remote_scan))
+    if (cloud != null) {
+        // tcTV: the QR goes to tclauncher.app, which works from any network; the LAN address stays as a line below.
+        Row(horizontalArrangement = Arrangement.spacedBy(24.mpx), verticalAlignment = Alignment.CenterVertically) {
+            val qr = remember(cloud.code) { CompanionLink.renderQr(cloud.url) }
+            qr?.let {
+                Box(Modifier.size(200.mpx).clip(tv.own.owntv.ui.theme.stageRounded(18.mpx)).background(Color.White).padding(12.mpx)) {
+                    Image(bitmap = it.asImageBitmap(), contentDescription = stringResource(R.string.tctv_remote_qr), contentScale = ContentScale.Fit)
+                }
+            }
+            Column {
+                Text(stringResource(R.string.tctv_remote_any_network), style = stageText(17, 500), color = PanelText)
+                Text(cloud.pretty, style = stageText(34, 800, 0.08.em), color = stageAccent.accent, modifier = Modifier.padding(top = 6.mpx))
+            }
+        }
+        (state as? CompanionServerState.Listening)?.let { l ->
+            Text(stringResource(R.string.tctv_remote_same_wifi, l.urls.firstOrNull().orEmpty(), l.pin), style = stageText(15, 500), color = PanelText, modifier = Modifier.padding(top = 14.mpx))
+        }
+        Box(Modifier.size(18.mpx))
+        return
+    }
     val listening = state as? CompanionServerState.Listening ?: return
     Row(horizontalArrangement = Arrangement.spacedBy(24.mpx), verticalAlignment = Alignment.CenterVertically) {
         listening.qr?.let { qr ->
-            Box(Modifier.size(200.mpx).clip(RoundedCornerShape(18.mpx)).background(Color.White).padding(12.mpx)) {
+            Box(Modifier.size(200.mpx).clip(tv.own.owntv.ui.theme.stageRounded(18.mpx)).background(Color.White).padding(12.mpx)) {
                 Image(
                     bitmap = qr.asImageBitmap(),
                     contentDescription = stringResource(R.string.common_qr_code_companion_url),

@@ -173,6 +173,9 @@ fun HomeScreen(
     onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
     /** Sports Hub: ▶ on a Live sports card opens its match page. */
     onOpenMatch: (tv.own.owntv.core.sports.model.Match) -> Unit = {},
+    /** tcTV: the sections an empty Home (a new profile) offers as buttons, so there's somewhere to go. */
+    shortcuts: List<tv.own.owntv.core.nav.MainSection> = emptyList(),
+    onOpenSection: (tv.own.owntv.core.nav.MainSection) -> Unit = {},
     sportsVm: tv.own.owntv.features.sports.SportsViewModel = org.koin.androidx.compose.koinViewModel(),
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -338,7 +341,12 @@ fun HomeScreen(
         return
     }
     if (showEmptyState) {
-        EmptyHomeState(modifier = modifier.fillMaxSize())
+        EmptyHomeState(
+            modifier = modifier.fillMaxSize(),
+            shortcuts = shortcuts,
+            onOpenSection = onOpenSection,
+            focusRequester = firstRowFocusRequester ?: fallbackFocus,
+        )
         return
     }
 
@@ -568,6 +576,8 @@ fun HomeScreen(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = contentStart).then(rowModifier),
                                     focusRequester = firstItemFocusRequester ?: fallbackFocus,
                                     onChildFocused = onNonHeroFocused,
+                                    shortcuts = shortcuts,
+                                    onOpenSection = onOpenSection,
                                 )
                             }
 
@@ -1147,7 +1157,7 @@ private fun TrendingPager(count: Int, activeIndex: Int, progress: Float, onNavig
                 Box(
                     Modifier
                         .size(if (i == activeIndex) 70.mpx else 34.mpx, 5.mpx)
-                        .clip(RoundedCornerShape(3.mpx))
+                        .clip(tv.own.owntv.ui.theme.stageRounded(3.mpx))
                         .background(StageColors.Ink.copy(alpha = if (focused) 0.28f else 0.18f)),
                 ) {
                     Box(
@@ -1260,7 +1270,7 @@ private fun StillArtwork(still: HomeStill) {
         is HomeStill.Logo -> Box(Modifier.fillMaxSize().background(tv.own.owntv.ui.stage.stageStillBack), contentAlignment = Alignment.Center) {
             tv.own.owntv.ui.components.ChannelLogoTile(
                 logoUrl = still.url,
-                modifier = Modifier.fillMaxSize(0.5f).clip(RoundedCornerShape(12.mpx)),
+                modifier = Modifier.fillMaxSize(0.5f).clip(tv.own.owntv.ui.theme.stageRounded(12.mpx)),
                 imageModifier = Modifier.fillMaxSize().padding(8.mpx),
                 fill = Color.Transparent,
             ) {}
@@ -1513,14 +1523,30 @@ private fun HeroFallbackPane(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester,
     onChildFocused: () -> Unit,
+    shortcuts: List<tv.own.owntv.core.nav.MainSection> = emptyList(),
+    onOpenSection: (tv.own.owntv.core.nav.MainSection) -> Unit = {},
 ) {
+    if (shortcuts.isNotEmpty()) {
+        // tcTV: a new profile has nothing to preview yet, so offer the places to start instead.
+        Box(
+            modifier = modifier
+                .aspectRatio(16f / 9f)
+                .clip(tv.own.owntv.ui.theme.stageRounded(20.dp))
+                .background(tv.own.owntv.ui.theme.StageColors.GlassOff)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            HomeStartPanel(shortcuts, onOpenSection, focusRequester, onChildFocused)
+        }
+        return
+    }
     Box(
         modifier = modifier
             .aspectRatio(16f / 9f)
             .focusRequester(focusRequester)
             .focusable()
             .onFocusChanged { if (it.hasFocus) onChildFocused() }
-            .clip(RoundedCornerShape(20.dp))
+            .clip(tv.own.owntv.ui.theme.stageRounded(20.dp))
             .background(tv.own.owntv.ui.theme.StageColors.GlassOff)
             .padding(24.dp),
         contentAlignment = Alignment.Center,
@@ -1547,10 +1573,67 @@ private fun HeroFallbackPane(
     }
 }
 
+/** tcTV: the brand, "Start watching…", and a button for each section worth opening first. */
+@Composable
+private fun HomeStartPanel(
+    shortcuts: List<tv.own.owntv.core.nav.MainSection>,
+    onOpenSection: (tv.own.owntv.core.nav.MainSection) -> Unit,
+    focusRequester: FocusRequester,
+    onFocused: () -> Unit = {},
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        BrandLockup(markSize = 72)
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = stringResource(R.string.home_start_watching),
+            style = tv.own.owntv.ui.theme.stageText(34, 600),
+            color = tv.own.owntv.ui.theme.StageColors.Text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(28.dp))
+        Row(
+            modifier = Modifier.focusGroup().onFocusChanged { if (it.hasFocus) onFocused() },
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            shortcuts.forEachIndexed { i, section ->
+                StageButton(
+                    text = stringResource(section.labelRes),
+                    onClick = { onOpenSection(section) },
+                    icon = section.homeShortcutIcon,
+                    modifier = if (i == 0) Modifier.focusRequester(focusRequester) else Modifier,
+                )
+            }
+        }
+    }
+}
+
+private val tv.own.owntv.core.nav.MainSection.homeShortcutIcon: tv.own.owntv.ui.components.OwnTVIcon?
+    get() = when (this) {
+        tv.own.owntv.core.nav.MainSection.LIVE_TV -> tv.own.owntv.ui.components.OwnTVIcon.LIVE_TV
+        tv.own.owntv.core.nav.MainSection.EPG -> tv.own.owntv.ui.components.OwnTVIcon.EPG
+        tv.own.owntv.core.nav.MainSection.SPORTS -> tv.own.owntv.ui.components.OwnTVIcon.SPORTS
+        tv.own.owntv.core.nav.MainSection.MOVIES -> tv.own.owntv.ui.components.OwnTVIcon.MOVIES
+        tv.own.owntv.core.nav.MainSection.SERIES -> tv.own.owntv.ui.components.OwnTVIcon.SERIES
+        else -> null
+    }
+
 @Composable
 private fun EmptyHomeState(
     modifier: Modifier = Modifier,
+    shortcuts: List<tv.own.owntv.core.nav.MainSection> = emptyList(),
+    onOpenSection: (tv.own.owntv.core.nav.MainSection) -> Unit = {},
+    focusRequester: FocusRequester = remember { FocusRequester() },
 ) {
+    if (shortcuts.isNotEmpty()) {
+        Box(
+            modifier = modifier.background(tv.own.owntv.ui.theme.StageColors.GlassOff),
+            contentAlignment = Alignment.Center,
+        ) {
+            HomeStartPanel(shortcuts, onOpenSection, focusRequester)
+        }
+        return
+    }
     Box(
         modifier = modifier
             .focusProperties { canFocus = false }

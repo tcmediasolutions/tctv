@@ -74,16 +74,14 @@ internal fun WizardFrame(
     if (onBack != null) BackHandler { onBack() }
     val a = stageAccent
     BoxWithConstraints(Modifier.fillMaxSize().stageBackground(a.accent)) {
-        // The OwnTV lockup: the play mark on its cream tile, the name beside it.
+        // The tcTV lockup: TC mark and wordmark, the same pair as the side menu.
         Row(
             Modifier.padding(start = 64.mpx, top = 56.mpx),
             horizontalArrangement = Arrangement.spacedBy(14.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(44.mpx).background(LockupTile, RoundedCornerShape(12.mpx)), contentAlignment = Alignment.Center) {
-                OwnTVIcon(OwnTVIcon.PLAY, LockupMark, Modifier.size(22.mpx))
-            }
-            Text(stringResource(R.string.app_name), style = stageText(24, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.tctv_mark), null, Modifier.height(40.mpx).width(61.mpx))
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.tctv_wordmark), stringResource(R.string.app_name), Modifier.height(36.mpx))
         }
         StepDots(step, Modifier.align(Alignment.TopEnd).padding(end = 64.mpx, top = 66.mpx))
 
@@ -141,7 +139,7 @@ private fun StepDots(current: WizardStep, modifier: Modifier) {
                 Box(
                     Modifier
                         .size(width = if (on) 26.mpx else 10.mpx, height = 10.mpx)
-                        .background(if (reached) a.accent else StageColors.Ink.copy(alpha = 0.18f), RoundedCornerShape(5.mpx)),
+                        .background(if (reached) a.accent else StageColors.Ink.copy(alpha = 0.18f), tv.own.owntv.ui.theme.stageRounded(5.mpx)),
                 )
                 if (on) Text(stringResource(s.labelRes), style = stageText(15, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -172,7 +170,7 @@ internal fun WizardCards(cards: List<WizardCard>, firstFocus: FocusRequester? = 
                 onClick = card.onClick,
                 radius = 22.mpx,
                 focusStyle = StageFocus.FX,
-                idle = Modifier.background(StageColors.Ink.copy(alpha = 0.05f), RoundedCornerShape(22.mpx)),
+                idle = Modifier.background(StageColors.Ink.copy(alpha = 0.05f), tv.own.owntv.ui.theme.stageRounded(22.mpx)),
                 contentAlignment = Alignment.TopStart,
                 modifier = Modifier
                     .weight(1f)
@@ -190,8 +188,6 @@ internal fun WizardCards(cards: List<WizardCard>, firstFocus: FocusRequester? = 
     }
 }
 
-private val LockupTile = Color(0xFFEFE6D2)
-private val LockupMark = Color(0xFF14535C)
 
 @Composable
 private fun Float.mpxLine() = with(androidx.compose.ui.platform.LocalDensity.current) { this@mpxLine.mpx.toSp() }

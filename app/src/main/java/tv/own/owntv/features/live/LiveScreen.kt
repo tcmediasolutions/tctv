@@ -139,7 +139,7 @@ fun LiveScreen(
     val previewCategoryName by vm.previewCategoryName.collectAsStateWithLifecycle()
     val previewArmed by vm.previewArmed.collectAsStateWithLifecycle()
     val previewBlockedSingleSession by vm.previewBlockedSingleSession.collectAsStateWithLifecycle()
-    val nowNext by vm.nowNext.collectAsStateWithLifecycle()
+    val nowNext by vm.zapGuide.collectAsStateWithLifecycle()
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     /** The search field's keyboard is open — ◀ then moves the text cursor, not to Categories. */
     var searchEditing by remember { mutableStateOf(false) }
@@ -197,7 +197,14 @@ fun LiveScreen(
         vm.paneChannel.value?.let(vm::playPreview)
     }
 
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val listState = if (tv.own.owntv.ui.perf.TcPerf.on(tv.own.owntv.ui.perf.TcPerf.LIST_CACHE_WINDOW)) {
+        // tcTV: rows just past the edge are composed and measured in idle time between D-pad steps (and the
+        // ones just left are kept), so a step only moves the list instead of building a row inside the frame.
+        @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+        androidx.compose.foundation.lazy.rememberLazyListState(
+            cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(aheadFraction = 0.6f, behindFraction = 0.3f),
+        )
+    } else androidx.compose.foundation.lazy.rememberLazyListState()
     val selFocus = remember { FocusRequester() }
     val firstItemFocus = remember { FocusRequester() }
     // Right from the rail on an empty list: the list's search box, so a search with no results can be cleared.
@@ -293,7 +300,15 @@ fun LiveScreen(
     // still has focus, and the newest press cancels the step still in flight.
     var stepTarget by remember { mutableStateOf<Int?>(null) }
     var stepJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // tcTV: while ▲▼ repeats, the stage beside the list (picture, programme, description) waits for the
+    // run to end instead of rebuilding for every channel passed — the guide's top area does the same.
+    val lastStepAt = remember { longArrayOf(0L, 0L) } // [0] last step, [1] 1 while the last step was part of a run
+    var paneJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun inRun(): Boolean = lastStepAt[1] == 1L && android.os.SystemClock.uptimeMillis() - lastStepAt[0] < LIST_FAST_STEP_MS
     fun stepTo(i: Int) {
+        val now = android.os.SystemClock.uptimeMillis()
+        lastStepAt[1] = if (now - lastStepAt[0] < LIST_FAST_STEP_MS) 1L else 0L
+        lastStepAt[0] = now
         stepTarget = i
         stepJob?.cancel()
         stepJob = scope.launch {
@@ -834,7 +849,8 @@ fun LiveScreen(
                                     isFavorite = favoriteIds.contains(channel.id),
                                     showNumber = showChannelNumbers,
                                     mark = playlistMarks[channel.sourceId],
-                                    modifier = Modifier.gridFocusTarget(
+                                    // Its own layer: a row that has not changed is replayed, not redrawn, as the list moves.
+                                    modifier = Modifier.graphicsLayer().gridFocusTarget(
                                         itemId = channel.id, index = index,
                                         contextId = contextChannelId, contextFocus = contextFocus,
                                         selectedId = if (isTarget) channel.id else null, selectedFocus = selFocus,
@@ -861,7 +877,12 @@ fun LiveScreen(
                                         }
                                     },
                                     onFocus = {
-                                        vm.onChannelFocused(channel)
+                                        paneJob?.cancel()
+                                        if (tv.own.owntv.ui.perf.TcPerf.on(tv.own.owntv.ui.perf.TcPerf.LIST_DEFER_PANE) && inRun()) {
+                                            paneJob = scope.launch { kotlinx.coroutines.delay(LIST_SETTLE_MS); vm.onChannelFocused(channel) }
+                                        } else {
+                                            vm.onChannelFocused(channel)
+                                        }
                                         if (rememberLive) perCategoryChannelIds[selectedKey] = channel.id
                                     },
                                     onClick = {
@@ -1599,3 +1620,8 @@ internal fun liveEpgShiftLabel(minutes: Int): String {
         )
     }
 }
+
+/** tcTV: ▲▼ presses closer than this are a run (see [TcPerf.LIST_DEFER_PANE]). */
+private const val LIST_FAST_STEP_MS = 220L
+/** tcTV: the stage catches up this long after the last step of a run. */
+private const val LIST_SETTLE_MS = 180L

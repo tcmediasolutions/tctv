@@ -234,7 +234,7 @@ fun AudioNowPlayingBar(
                 // on an accent wash. It is never empty.
                 val logo = meta.logoUrl
                 Box(
-                    Modifier.size(52.mpx).clip(RoundedCornerShape(12.mpx))
+                    Modifier.size(52.mpx).clip(tv.own.owntv.ui.theme.stageRounded(12.mpx))
                         .background(if (logo.isNullOrBlank()) accent.accent.copy(alpha = 0.16f) else Color.White),
                     contentAlignment = Alignment.Center,
                 ) {

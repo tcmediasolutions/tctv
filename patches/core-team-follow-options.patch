@@ -1,0 +1,110 @@
+diff --git a/core/src/main/java/tv/own/owntv/core/sports/MatchAlerts.kt b/core/src/main/java/tv/own/owntv/core/sports/MatchAlerts.kt
+index 073adac4..775a82e0 100644
+--- a/core/src/main/java/tv/own/owntv/core/sports/MatchAlerts.kt
++++ b/core/src/main/java/tv/own/owntv/core/sports/MatchAlerts.kt
+@@ -69,7 +69,7 @@ object MatchAlertDiff {
+     fun wants(config: SportsConfig, followedLeagues: Set<String>, match: Match): Boolean {
+         val a = config.alerts
+         if (!a.enabled) return false
+-        val teamKeys = config.teams.map { it.key }.toSet()
++        val teamKeys = config.teams.filter { it.alerts }.map { it.key }.toSet()
+         val mine = a.myTeams && match.competitors.any { FollowedTeam(match.sport, it.team.id, "").key in teamKeys }
+         val league = a.followedLeagues && match.feed in followedLeagues
+         return mine || league
+diff --git a/core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt b/core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt
+index bf455cf3..78ba1602 100644
+--- a/core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt
++++ b/core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt
+@@ -17,6 +17,12 @@ data class FollowedTeam(
+     val name: String,
+     val abbreviation: String = "",
+     val league: String? = null,
++    /** The team's crest, kept so My teams can show it without a network call; null on follows saved before it was recorded. */
++    val logoUrl: String? = null,
++    /** Shown in the launcher's home-screen scores. */
++    val onLauncher: Boolean = true,
++    /** Counted for Goal alerts → My teams. */
++    val alerts: Boolean = true,
+ ) {
+     val key: String get() = "${sport.path}/$id"
+ 
+@@ -121,7 +127,8 @@ data class SportsConfig(
+         put("sportOrder", JSONArray(sportOrder.map { it.name }))
+         put("autoRebuild", autoRebuild.name)
+         put("teams", JSONArray().apply {
+-            teams.forEach { put(JSONObject().put("s", it.sport.path).put("id", it.id).put("n", it.name).put("ab", it.abbreviation).putOpt("l", it.league)) }
++            teams.forEach { put(JSONObject().put("s", it.sport.path).put("id", it.id).put("n", it.name).put("ab", it.abbreviation).putOpt("l", it.league)
++                .putOpt("img", it.logoUrl).put("tc", it.onLauncher).put("al", it.alerts)) }
+         })
+         languages?.let { put("languages", JSONArray(it.toList())) }
+         put("countries", JSONArray(countries.toList()))
+@@ -178,7 +185,9 @@ data class SportsConfig(
+                     val sport = Sport.ofPath(t.optString("s")) ?: return@mapNotNull null
+                     val id = t.optString("id").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                     val league = t.optString("l").takeIf { SportsCatalog.league(it)?.sport == sport }
+-                    FollowedTeam(sport, id, t.optString("n"), t.optString("ab"), league)
++                    FollowedTeam(sport, id, t.optString("n"), t.optString("ab"), league,
++                        logoUrl = t.optString("img").takeIf { it.startsWith("https://") },
++                        onLauncher = t.optBoolean("tc", true), alerts = t.optBoolean("al", true))
+                 }.distinctBy { it.key },
+                 languages = o.optJSONArray("languages")?.let { SettingsImportRules.sportsCodes(strings(it), length = 2) },
+                 countries = SettingsImportRules.sportsCodes(strings(o.optJSONArray("countries")), length = 2),
+diff --git a/core/src/main/java/tv/own/owntv/core/sports/SportsTeamSearch.kt b/core/src/main/java/tv/own/owntv/core/sports/SportsTeamSearch.kt
+index e317f7d1..5d162a5e 100644
+--- a/core/src/main/java/tv/own/owntv/core/sports/SportsTeamSearch.kt
++++ b/core/src/main/java/tv/own/owntv/core/sports/SportsTeamSearch.kt
+@@ -55,7 +55,7 @@ class SportsTeamSearch(
+         return leagues.asSequence()
+             .flatMap { league -> teams[league.key].orEmpty().asSequence().map { league to it } }
+             .filter { (_, t) -> t.name.lowercase(Locale.ROOT).contains(q) }
+-            .map { (league, t) -> FollowedTeam(league.sport, t.id, t.name, t.abbreviation, league.key) }
++            .map { (league, t) -> FollowedTeam(league.sport, t.id, t.name, t.abbreviation, league.key, logoUrl = t.logoUrl) }
+             .distinctBy { it.key }
+             .take(MAX_RESULTS)
+             .toList()
+diff --git a/core/src/main/res/values/strings_features.xml b/core/src/main/res/values/strings_features.xml
+index c6b84163..dbf6b1fa 100644
+--- a/core/src/main/res/values/strings_features.xml
++++ b/core/src/main/res/values/strings_features.xml
+@@ -776,6 +776,11 @@
+     <string name="sports_offline_saved">Showing what was saved <xliff:g id="time">%1$s</xliff:g> — ESPN could not be reached</string>
+     <!-- Translators: Title of a team's page (its fixtures and results). -->
+     <string name="sports_team_page">Team page</string>
++    <string name="sports_team_mode_both">Scores + alerts</string>
++    <string name="sports_team_mode_scores">Scores only</string>
++    <string name="sports_team_mode_alerts">Alerts only</string>
++    <string name="sports_team_mode_none">Followed only</string>
++    <string name="sports_team_mode_help">Where this team shows up: in the home screen scores, in goal alerts, both or neither. Left and Right change it.</string>
+     <!-- Translators: Team page: heading of the team's next match. -->
+     <string name="sports_next_match">Next match</string>
+     <!-- Translators: Team page: heading of the team's last five results (W / D / L). -->
+diff --git a/tools/i18n/safe_literals.txt b/tools/i18n/safe_literals.txt
+index 2c65fd4c..ed62358c 100644
+--- a/tools/i18n/safe_literals.txt
++++ b/tools/i18n/safe_literals.txt
+@@ -4400,6 +4400,7 @@
+ 2	empty	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	\0
+ 1	protocol	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	${sport.path}/$id
+ 4	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	ab
++2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	al
+ 2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	alerts
+ 2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	allSports
+ 2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	autoRebuild
+@@ -4410,7 +4411,9 @@
+ 2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	closed
+ 2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	countries
+ 1	technical	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	cricket/all
++1	url	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	https://
+ 2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	id
++2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	img
+ 2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	kinds
+ 4	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	l
+ 2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	languages
+@@ -4432,6 +4435,7 @@
+ 2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	sportOrder
+ 2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	strict
+ 2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	t
++2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	tc
+ 2	json	core/src/main/java/tv/own/owntv/core/sports/SportsConfig.kt	teams
+ 1	log	core/src/main/java/tv/own/owntv/core/sports/SportsGate.kt	paused
+ 1	technical	core/src/main/java/tv/own/owntv/core/sports/SportsHomeRow.kt	\0

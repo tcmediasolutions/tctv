@@ -17,6 +17,12 @@
 1	app/src/main/java/tv/own/owntv/features/customize/CustomizeScreen.kt	hid:${entry.key}
 1	app/src/main/java/tv/own/owntv/features/customize/CustomizeViewModel.kt	Custom
 1	app/src/main/java/tv/own/owntv/features/customize/MoveToCategoryDialog.kt	new
+1	app/src/main/java/tv/own/owntv/features/homeassistant/NowPlayingWebhook.kt	\\"
+1	app/src/main/java/tv/own/owntv/features/homeassistant/NowPlayingWebhook.kt	\\\\
+1	app/src/main/java/tv/own/owntv/features/homeassistant/NowPlayingWebhook.kt	\\n
+1	app/src/main/java/tv/own/owntv/features/homeassistant/NowPlayingWebhook.kt	\\r
+1	app/src/main/java/tv/own/owntv/features/homeassistant/NowPlayingWebhook.kt	\\t
+1	app/src/main/java/tv/own/owntv/features/homeassistant/NowPlayingWebhook.kt	\\u%04x
 8	app/src/main/java/tv/own/owntv/features/settings/DnsSettingsScreen.kt	\0
 1	app/src/main/java/tv/own/owntv/features/settings/DnsSettingsScreen.kt	${cfg.host}$p
 1	app/src/main/java/tv/own/owntv/features/settings/DnsSettingsScreen.kt	:${cfg.port}
@@ -34,6 +40,9 @@
 1	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	#BDBDBD
 1	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	#FFEB3B
 2	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	#FFFFFF
+1	app/src/main/java/tv/own/owntv/features/setup/CloudRemote.kt	tv
+1	app/src/main/java/tv/own/owntv/features/setup/CloudRemote.kt	type
+1	app/src/main/java/tv/own/owntv/features/setup/CloudRemote.kt	user
 1	app/src/main/java/tv/own/owntv/features/shell/components/MediaDetailsScreen.kt	\0
 1	app/src/main/java/tv/own/owntv/ui/components/ColorPicker.kt	#%06X
 1	app/src/main/java/tv/own/owntv/ui/components/TextInputDialog.kt	\0

@@ -242,7 +242,7 @@ private fun TranslateBlock() {
     Row(horizontalArrangement = Arrangement.spacedBy(20.mpx), verticalAlignment = Alignment.CenterVertically) {
         if (qr != null) {
             Box(
-                Modifier.size(150.mpx).clip(RoundedCornerShape(16.mpx)).background(Color.White).padding(8.mpx),
+                Modifier.size(150.mpx).clip(tv.own.owntv.ui.theme.stageRounded(16.mpx)).background(Color.White).padding(8.mpx),
             ) {
                 Image(
                     bitmap = qr.asImageBitmap(),
